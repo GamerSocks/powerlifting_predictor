@@ -1,0 +1,75 @@
+import math
+
+import pytest
+import torch
+
+from powerlifting_predictor.nn_model import LiftModel, nll, predict, total_distribution
+
+MEAN = torch.tensor([180.0, 115.0, 200.0])
+STD = torch.tensor([60.0, 45.0, 60.0])
+
+
+def _model(dist: str) -> LiftModel:
+    torch.manual_seed(0)
+    return LiftModel(n_numeric=4, cardinalities=[3, 5], target_mean=MEAN, target_std=STD, dist=dist)
+
+
+def _inputs(n: int = 8):
+    torch.manual_seed(1)
+    return torch.randn(n, 4), torch.zeros(n, 4), torch.randint(0, 3, (n, 2))
+
+
+@pytest.mark.parametrize("dist", ["normal", "studentt"])
+def test_output_shapes_and_units(dist):
+    d = _model(dist).eval()(*_inputs())
+    assert d.loc.shape == (8, 3) and d.scale_tril.shape == (8, 3, 3)
+    # An untrained network outputs values near zero, i.e. near the target mean in kg.
+    assert torch.allclose(d.loc.mean(0), MEAN, atol=0.5 * STD.max())
+
+
+def test_rejects_unknown_distribution():
+    with pytest.raises(ValueError):
+        _model("cauchy")
+
+
+@pytest.mark.parametrize("dist", ["normal", "studentt"])
+def test_total_is_sum_of_lifts(dist):
+    d = _model(dist).eval()(*_inputs())
+    total = total_distribution(d)
+    assert torch.allclose(total.loc, d.loc.sum(1))
+    cov = d.scale_tril @ d.scale_tril.transpose(-1, -2)
+    assert torch.allclose(total.scale.square(), cov.sum((-1, -2)), rtol=1e-4)
+
+
+@pytest.mark.parametrize("dist", ["normal", "studentt"])
+def test_nll_uses_total_when_lifts_missing(dist):
+    d = _model(dist).eval()(*_inputs(2))
+    lifts = torch.tensor([[180.0, 110.0, 200.0], [float("nan"), 110.0, 200.0]])
+    total = torch.tensor([490.0, 500.0])
+    loss = nll(d, lifts, total)
+    expected = -(d.log_prob(lifts[:1])[0] + total_distribution(d).log_prob(total)[1]) / 2
+    assert torch.isclose(loss, expected)
+
+
+def test_nll_gradients_finite_with_missing_lifts():
+    model = _model("studentt")
+    lifts = torch.full((8, 3), 150.0)
+    lifts[0] = float("nan")
+    loss = nll(model(*_inputs()), lifts, torch.full((8,), 450.0))
+    loss.backward()
+    assert all(p.grad is None or p.grad.isfinite().all() for p in model.parameters())
+
+
+def test_predict_normal_interval():
+    d = _model("normal").eval()(*_inputs())
+    out = predict(d, level=0.8)
+    assert out["mean"].shape == (8, 4)
+    half_width = (out["high"] - out["mean"])[:, 3]
+    assert torch.allclose(half_width, 1.2816 * total_distribution(d).scale, rtol=1e-3)
+
+
+def test_studentt_intervals_wider_than_normal_for_same_scale():
+    d = _model("studentt").eval()(*_inputs())
+    out = predict(d, level=0.8)
+    z = ((out["high"] - out["mean"])[:, 3] / total_distribution(d).scale).detach()
+    assert (z > 1.2816).all() and math.isfinite(z[0].item())

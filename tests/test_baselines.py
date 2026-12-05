@@ -128,3 +128,14 @@ def test_lightgbm_trains_with_missing_target_and_sum_adds_lift_predictions():
     expected = sum(predict_lightgbm(models[lift], df) for lift in LIFTS)
     assert pred_sum.notna().all() and len(pred_sum) == len(df)
     np.testing.assert_allclose(pred_sum, expected)
+
+
+def test_metrics_interval_coverage():
+    df = pd.DataFrame({"TotalKg": [100.0, 200.0, 300.0, np.nan], "n_prev": [0, 1, 1, 1]})
+    pred = pd.Series([100.0, 200.0, 300.0, 0.0])
+    low = pd.Series([90.0, 210.0, 250.0, 0.0])
+    high = pd.Series([110.0, 230.0, 350.0, 0.0])
+    table = metrics(df, pred, "TotalKg", low, high).set_index("segment")
+    assert table.loc["all", "coverage"] == pytest.approx(2 / 3)
+    assert table.loc["returning", "coverage"] == pytest.approx(0.5)
+    assert "coverage" not in metrics(df, pred, "TotalKg").columns

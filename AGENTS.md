@@ -6,12 +6,15 @@ This file provides guidance to agents when working with code in this repository.
 
 Predict a lifter's future powerlifting total from OpenPowerlifting data (see README.md). MIT licensed.
 
-**Status:** data cleaning, split, feature builder and baselines are done; the PyTorch model is next. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
+**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented; the model has not yet been trained on the full data. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
 
 - `clean.py`: raw CSV → `data/processed/sbd_clean.parquet` (one row per lifter per meet, sorted by `Name`, `Date`).
 - `splits.py`: `assign_split(df)` labels each row (a prediction target) as `train`, `val` or `test`.
 - `features.py`: clean table → `data/processed/examples.parquet`, one example per row: split, four targets (`TotalKg`, `Best3SquatKg`, `Best3BenchKg`, `Best3DeadliftKg`), target-meet inputs, and summary features of the lifter's *earlier* meets only (NaN when there are none), including previous, previous-same-equipment and best earlier value of each lift.
-- `baselines.py`: fits on `train` and reports MAE and RMSE per target on `val` and `test`, overall and split into returning lifters (`n_prev > 0`) and new lifters. `lightgbm_sum` predicts the total as the sum of the three lift models, to compare with predicting it directly. Prints the table and saves it to `results/baselines.csv` (tracked in git, so changes show up in diffs).
+- `baselines.py`: fits on `train` and reports MAE and RMSE per target on `val` and `test`, overall and split into returning lifters (`n_prev > 0`) and new lifters. `lightgbm_sum` predicts the total as the sum of the three lift models, to compare with predicting it directly. Prints the table and saves it to `results/baselines.csv` (tracked in git, so changes show up in diffs). `metrics()` there is shared by all models.
+- `nn_data.py`: `Preprocessor` (fit on train) turns examples into tensors. Categories get vocabularies with index 0 = unknown; numeric inputs are clipped to the train 0.5–99.5% quantiles and standardised, with missing flags. `HIDEABLE_GROUPS` and `hide`/`random_hide`/`hide_groups` mark optional target-meet inputs as unknown. Hiding "equipment" also hides the `*_same_eq` history features, and hiding "date" hides the day-gap features, since both depend on the target meet.
+- `nn_model.py`: `LiftModel`, an MLP with category embeddings that outputs a joint distribution over squat, bench and deadlift in kg. The distribution is a multivariate normal, or a multivariate Student-t (from Pyro) with one learned degrees-of-freedom value. `nll()` is the loss; it falls back to the total for rows without a lift breakdown. `predict()` gives means and 80% intervals for the lifts and the total.
+- `train.py`: trains with random input hiding (15% per group) and early stopping on val NLL. Saves `checkpoints/nn_<dist>.pt` (weights, model arguments and preprocessor; gitignored) and `results/nn_<dist>.csv` (MAE, RMSE and 80% interval coverage per target, split, segment and hidden-input scenario).
 
 ## Setup and commands
 
@@ -28,9 +31,11 @@ uv add <pkg>             # add a runtime dependency (uv add --dev for tooling)
 uv run python -m powerlifting_predictor.clean      # raw CSV -> sbd_clean.parquet (~10 s)
 uv run python -m powerlifting_predictor.features   # -> examples.parquet (~5 s)
 uv run python -m powerlifting_predictor.baselines  # fit and evaluate baselines (4 LightGBM models; several minutes on CPU)
+uv run python -m powerlifting_predictor.train --dist studentt   # or --dist normal; ~11 s/epoch on CPU, max 30 epochs
+uv run python -m powerlifting_predictor.train --train-rows 20000 --epochs 1   # quick end-to-end check
 ```
 
-- PyTorch comes from an extra, so plain `uv sync` without `--extra` uninstalls it. `uv run` keeps whatever is installed.
+- PyTorch and Pyro come from an extra, so plain `uv sync` without `--extra` uninstalls it. `uv run` keeps whatever is installed.
 - Code must run on both CPU and GPU: never hard-code a device. Pick it at runtime (`"cuda"` if `torch.cuda.is_available()`, else `"cpu"`) and move models and tensors to it. Heavy training can go to Colab or another GPU machine later.
 
 ## Working rules

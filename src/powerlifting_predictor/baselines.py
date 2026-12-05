@@ -98,23 +98,34 @@ def predict_lightgbm_sum(models: dict[str, lgb.LGBMRegressor], df: pd.DataFrame)
     return sum(predict_lightgbm(models[lift], df) for lift in LIFTS)
 
 
-def metrics(df: pd.DataFrame, pred: pd.Series, target: str) -> pd.DataFrame:
-    """MAE, RMSE and row count for rows with a known target: overall, returning and new."""
+def metrics(
+    df: pd.DataFrame,
+    pred: pd.Series,
+    target: str,
+    low: pd.Series | None = None,
+    high: pd.Series | None = None,
+) -> pd.DataFrame:
+    """MAE, RMSE and row count for rows with a known target: overall, returning and new.
+
+    With a predicted interval (low, high), also the share of true values inside it.
+    """
     known = df[target].notna()
     error = pred - df[target]
+    inside = df[target].between(low, high) if low is not None else None
     segments = {"all": known, "returning": known & (df["n_prev"] > 0)}
     segments["new"] = known & (df["n_prev"] == 0)
     rows = []
     for segment, mask in segments.items():
         e = error[mask]
-        rows.append(
-            {
-                "segment": segment,
-                "n": int(mask.sum()),
-                "mae": e.abs().mean(),
-                "rmse": np.sqrt((e**2).mean()),
-            }
-        )
+        row = {
+            "segment": segment,
+            "n": int(mask.sum()),
+            "mae": e.abs().mean(),
+            "rmse": np.sqrt((e**2).mean()),
+        }
+        if inside is not None:
+            row["coverage"] = inside[mask].mean()
+        rows.append(row)
     return pd.DataFrame(rows)
 
 
