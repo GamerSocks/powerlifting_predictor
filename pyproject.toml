@@ -1,0 +1,51 @@
+[project]
+name = "powerlifting-predictor"
+version = "0.1.0"
+description = "Predict a lifter's future powerlifting total from OpenPowerlifting data."
+readme = "README.md"
+authors = [
+    { name = "GamerSocks", email = "65923146+GamerSocks@users.noreply.github.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "lightgbm>=4.7.0",
+    "pandas>=3.1.2",
+    "pyarrow>=26.0.1",
+    "scikit-learn>=1.9.1",
+]
+
+# PyTorch build: install exactly one of these extras.
+#   uv sync --extra cpu     CPU only (no CUDA libraries)
+#   uv sync --extra cu132   NVIDIA GPU, CUDA 13.2
+[project.optional-dependencies]
+cpu = ["torch>=2.15.0"]
+cu132 = ["torch>=2.15.0"]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+conflicts = [[{ extra = "cpu" }, { extra = "cu132" }]]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu132", extra = "cu132" },
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
