@@ -6,10 +6,12 @@ This file provides guidance to agents when working with code in this repository.
 
 Predict a lifter's future powerlifting total from OpenPowerlifting data (see README.md). MIT licensed.
 
-**Status:** data cleaning and the train/val/test split are done; baselines and the model are next. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`.
+**Status:** data cleaning, split, feature builder and baselines are done; the PyTorch model is next. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
 
-- `clean.py`: raw CSV → `data/processed/sbd_clean.parquet` (one row per lifter per meet, sorted by `Name`, `Date`). All later steps read this file, not the CSV.
+- `clean.py`: raw CSV → `data/processed/sbd_clean.parquet` (one row per lifter per meet, sorted by `Name`, `Date`).
 - `splits.py`: `assign_split(df)` labels each row (a prediction target) as `train`, `val` or `test`.
+- `features.py`: clean table → `data/processed/examples.parquet`, one example per row: split, target `TotalKg`, target-meet inputs and summary features of the lifter's *earlier* meets only (NaN when there are none).
+- `baselines.py`: fits on `train` and prints MAE and RMSE on `val` and `test`, overall and split into returning lifters (`n_prev > 0`) and new lifters.
 
 ## Setup and commands
 
@@ -23,7 +25,9 @@ uv run ruff format .     # format
 uv run pytest            # all tests
 uv run pytest tests/test_x.py::test_name   # a single test
 uv add <pkg>             # add a runtime dependency (uv add --dev for tooling)
-uv run python -m powerlifting_predictor.clean   # rebuild data/processed/sbd_clean.parquet (~10 s)
+uv run python -m powerlifting_predictor.clean      # raw CSV -> sbd_clean.parquet (~10 s)
+uv run python -m powerlifting_predictor.features   # -> examples.parquet (~5 s)
+uv run python -m powerlifting_predictor.baselines  # fit and evaluate baselines (~1.5 min on CPU)
 ```
 
 - PyTorch comes from an extra, so plain `uv sync` without `--extra` uninstalls it. `uv run` keeps whatever is installed.
@@ -54,6 +58,16 @@ uv run python -m powerlifting_predictor.clean   # rebuild data/processed/sbd_cle
   - The result is roughly 69% train, 13% val and 18% test. History features may use any earlier meet of the same lifter, including ones from an earlier split.
   - Every lifter's first meet is also a new-lifter example; about half the lifters have only one meet.
 - **Baselines first:** "last total", "last total plus average progression", and LightGBM. The neural model has to beat them.
+
+## Baseline results (test split, MAE in kg)
+
+| Baseline | All | Returning lifters | New lifters |
+|---|---|---|---|
+| Last total | 47.7 | 30.9 | 86.0 |
+| Last total + average progression | 53.9 | 39.7 | 86.0 |
+| LightGBM | **33.1** | **22.1** | **58.1** |
+
+The neural model has to beat LightGBM. Extrapolating the average progression is worse than just repeating the last total, because gains slow down over time. LightGBM used 1997 of its 2000 allowed trees, so it hasn't fully converged.
 
 ## Data
 
