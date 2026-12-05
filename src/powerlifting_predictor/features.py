@@ -114,7 +114,11 @@ def build_examples(clean: pd.DataFrame) -> pd.DataFrame:
 
 
 def main() -> None:
-    examples = build_examples(pd.read_parquet(CLEAN_PARQUET))
+    print(f"Reading {CLEAN_PARQUET} ...", flush=True)
+    clean = pd.read_parquet(CLEAN_PARQUET)
+    print("Building history features ...", flush=True)
+    examples = build_examples(clean)
+    print("Writing ...", flush=True)
     examples.to_parquet(EXAMPLES_PARQUET, index=False)
     print(f"{len(examples):,} examples written to {EXAMPLES_PARQUET}")
     print(examples["split"].value_counts().to_string())

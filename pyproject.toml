@@ -12,6 +12,7 @@ dependencies = [
     "pandas>=3.1.2",
     "pyarrow>=26.0.1",
     "scikit-learn>=1.9.1",
+    "tqdm>=4.67",
 ]
 
 # PyTorch build: install exactly one of these extras.

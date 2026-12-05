@@ -94,8 +94,11 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=CLEAN_PARQUET)
     args = parser.parse_args()
 
+    print(f"Reading {args.input} ...", flush=True)
     raw = load_raw(args.input)
+    print("Cleaning ...", flush=True)
     df = clean(raw)
+    print("Writing ...", flush=True)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(args.output, index=False)
     print(f"{len(raw):,} raw rows -> {len(df):,} clean rows, {df['Name'].nunique():,} lifters")

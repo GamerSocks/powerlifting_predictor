@@ -10,6 +10,7 @@ from pathlib import Path
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
+from tqdm import tqdm
 
 EXAMPLES_PATH = Path("data/processed/examples.parquet")
 RESULTS_CSV = Path("results/baselines.csv")
@@ -70,13 +71,21 @@ def fit_lightgbm(train: pd.DataFrame, val: pd.DataFrame, target: str) -> lgb.LGB
     train = train[train[target].notna()]
     val = val[val[target].notna()]
     model = lgb.LGBMRegressor(**LGBM_PARAMS)
-    model.fit(
-        lgbm_inputs(train),
-        train[target],
-        eval_X=(lgbm_inputs(val),),
-        eval_y=(val[target],),
-        callbacks=[lgb.early_stopping(EARLY_STOPPING_ROUNDS, verbose=False)],
-    )
+    bar = tqdm(total=LGBM_PARAMS["n_estimators"], desc=f"LightGBM {TARGETS[target]}", unit="tree")
+
+    def show_progress(env: lgb.callback.CallbackEnv) -> None:
+        bar.update(1)
+        bar.set_postfix(val_mae=f"{env.evaluation_result_list[0][2]:.1f}", refresh=False)
+
+    with bar:
+        model.fit(
+            lgbm_inputs(train),
+            train[target],
+            eval_X=(lgbm_inputs(val),),
+            eval_y=(val[target],),
+            callbacks=[lgb.early_stopping(EARLY_STOPPING_ROUNDS, verbose=False), show_progress],
+        )
+        bar.total = bar.n  # early stopping ends before n_estimators: show the bar as complete
     return model
 
 
@@ -110,6 +119,7 @@ def metrics(df: pd.DataFrame, pred: pd.Series, target: str) -> pd.DataFrame:
 
 
 def main() -> None:
+    print(f"Reading {EXAMPLES_PATH} ...", flush=True)
     df = pd.read_parquet(EXAMPLES_PATH)
     train = df[df["split"] == "train"]
     val = df[df["split"] == "val"]
@@ -119,6 +129,7 @@ def main() -> None:
         models[target] = fit_lightgbm(train, val, target)
         print(f"LightGBM {TARGETS[target]} best iteration: {models[target].best_iteration_}")
 
+    print("Evaluating ...", flush=True)
     tables = []
     for target in TARGETS:
         fallback = fit_fallback(train, target)
