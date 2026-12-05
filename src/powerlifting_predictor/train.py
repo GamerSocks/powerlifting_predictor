@@ -141,11 +141,15 @@ def main() -> None:
     parser.add_argument(
         "--history-len", type=int, default=0, help="recent meets read by a GRU (0 = no GRU)"
     )
+    parser.add_argument("--hidden", type=int, default=256, help="MLP width")
+    parser.add_argument("--layers", type=int, default=3, help="MLP depth")
+    parser.add_argument("--history-dim", type=int, default=64, help="GRU state size")
+    parser.add_argument("--name-suffix", default="", help="appended to the model name")
     args = parser.parse_args()
 
     torch.manual_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    name = f"nn_{args.dist}" + ("_seq" if args.history_len else "")
+    name = f"nn_{args.dist}" + ("_seq" if args.history_len else "") + args.name_suffix
     print(f"Device: {device}. Reading {EXAMPLES_PARQUET} ...", flush=True)
     df = pd.read_parquet(EXAMPLES_PARQUET)
     # Rows are addressed by position in the full frame: histories cross split boundaries.
@@ -172,6 +176,9 @@ def main() -> None:
         target_std=pre.target_std,
         dist=args.dist,
         n_step_features=len(STEP_FEATURES) if args.history_len else 0,
+        hidden=args.hidden,
+        n_layers=args.layers,
+        history_dim=args.history_dim,
     )
     model = LiftModel(**model_kwargs).to(device)
     optimizer = torch.optim.AdamW(param_groups(model, args.weight_decay), lr=args.lr)

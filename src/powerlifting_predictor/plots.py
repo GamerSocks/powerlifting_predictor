@@ -11,11 +11,12 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.patches import Rectangle
 from matplotlib.ticker import MaxNLocator
 
 RESULTS_DIR = Path("results")
 PLOTS_DIR = RESULTS_DIR / "plots"
-NN_MODELS = ["nn_normal", "nn_studentt", "nn_studentt_seq"]
+NN_MODELS = ["nn_normal", "nn_studentt", "nn_studentt_seq", "nn_studentt_seq_big"]
 # Fixed order = fixed colour per model. lightgbm_sum (total only) = sum of the lift models.
 MODELS = ["last", "lightgbm", "lightgbm_sum", *NN_MODELS]
 TARGETS = ["squat", "bench", "deadlift", "total"]
@@ -23,7 +24,7 @@ SCENARIOS = ["all_inputs", "no_federation", "no_bodyweight", "only_sex_and_histo
 INTERVAL_LEVEL = 0.8
 
 # Categorical colours in fixed order (validated reference palette, light mode).
-COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]
+COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"]
 TEXT, TEXT_SECONDARY, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
 
 plt.rcParams.update(
@@ -112,32 +113,47 @@ def plot_learning_curves() -> None:
     save(fig, "learning_curves")
 
 
+def model_legend(fig, models: list[str]) -> None:
+    """One shared legend (above the panels) identifying models by colour."""
+    handles = [Rectangle((0, 0), 1, 1, color=COLORS[MODELS.index(m)]) for m in models]
+    fig.legend(handles, models, loc="lower left", bbox_to_anchor=(0.01, 1.0), ncol=len(models))
+
+
 def plot_mae(results: pd.DataFrame) -> None:
     """MAE per target and model on test, for returning and new lifters."""
     df = results[(results.split == "test") & (results.scenario == "all_inputs")]
-    fig, axes = plt.subplots(2, len(TARGETS), figsize=(14, 7), sharey=False)
+    fig, axes = plt.subplots(2, len(TARGETS), figsize=(14, 6.5), sharey=False)
     for row, segment in enumerate(["returning", "new"]):
         for col, target in enumerate(TARGETS):
             ax = axes[row, col]
             part = df[(df.segment == segment) & (df.target == target)].set_index("model")
             models = [m for m in MODELS if m in part.index]  # lightgbm_sum: total only
-            values = [part.mae[m] for m in models]
             bars = ax.bar(
-                models,
-                values,
-                width=0.7,
+                range(len(models)),
+                [part.mae[m] for m in models],
+                width=0.75,
                 color=[COLORS[MODELS.index(m)] for m in models],
                 edgecolor=SURFACE,
                 linewidth=2,
             )
             ax.bar_label(bars, fmt="%.1f", padding=2, fontsize=7, color=TEXT_SECONDARY)
-            ax.tick_params(axis="x", length=0, labelrotation=30)
+            ax.set_xticks([])  # models are identified by the shared legend
             ax.set_title(f"{target} — {segment} lifters", loc="left")
             if col == 0:
                 ax.set_ylabel("MAE (kg)")
-    fig.suptitle("Test MAE by model (lower is better)", x=0.01, ha="left", color=TEXT)
+    fig.suptitle("Test MAE by model (lower is better)", x=0.01, ha="left", color=TEXT, y=1.08)
     fig.tight_layout()
+    model_legend(fig, [m for m in MODELS if m in set(df.model)])
     save(fig, "mae_by_model")
+
+
+def panel_grid(n: int, panel_width: float, panel_height: float):
+    """Figure with n panels in rows of two; unused panels are removed."""
+    rows = (n + 1) // 2
+    fig, axes = plt.subplots(rows, 2, figsize=(2 * panel_width, rows * panel_height), squeeze=False)
+    for ax in axes.flat[n:]:
+        ax.remove()
+    return fig, list(axes.flat[:n])
 
 
 def plot_coverage(results: pd.DataFrame) -> None:
@@ -150,17 +166,23 @@ def plot_coverage(results: pd.DataFrame) -> None:
     if not models:
         print("  skipped coverage (no neural model results yet)")
         return
-    fig, axes = plt.subplots(1, len(models), figsize=(8 * len(models), 4.5), squeeze=False)
-    for ax, model in zip(axes[0], models, strict=True):
+    fig, axes = panel_grid(len(models), 7, 3.6)
+    for ax, model in zip(axes, models, strict=True):
         part = df[df.model == model].set_index(["scenario", "target"]).coverage
         series = {s: [part.get((s, t), np.nan) for t in TARGETS] for s in SCENARIOS}
         grouped_bars(ax, TARGETS, series, COLORS, lambda v: f"{v:.0%}", label_size=6)
         ax.axhline(INTERVAL_LEVEL, color=TEXT, lw=1, ls="--")
-        ax.text(len(TARGETS) - 0.5, INTERVAL_LEVEL, " target 80%", va="bottom", color=TEXT)
+        ax.text(len(TARGETS) - 0.5, INTERVAL_LEVEL, " 80%", va="center", color=TEXT)
         ax.set(ylim=(0, 1.05), ylabel="share inside 80% interval")
         ax.set_title(model, loc="left")
-    axes[0, 0].legend(loc="lower left", bbox_to_anchor=(0, 1.08), ncol=len(SCENARIOS))
+    fig.suptitle("Test 80% interval coverage (target: dashed line)", x=0.01, ha="left", y=1.06)
     fig.tight_layout()
+    fig.legend(
+        *axes[0].get_legend_handles_labels(),
+        loc="lower left",
+        bbox_to_anchor=(0.01, 1.0),
+        ncol=len(SCENARIOS),
+    )
     save(fig, "interval_coverage")
 
 
@@ -171,21 +193,19 @@ def plot_hidden_inputs(results: pd.DataFrame) -> None:
     if not models:
         print("  skipped hidden_inputs (no neural model results yet)")
         return
-    fig, axes = plt.subplots(1, len(TARGETS), figsize=(14, 3.8))
+    fig, axes = panel_grid(len(TARGETS), 7, 3.6)
+    labels = [s.replace("only_sex_and_history", "sex+history").replace("_", " ") for s in SCENARIOS]
     for ax, target in zip(axes, TARGETS, strict=True):
         part = df[df.target == target].set_index(["model", "scenario"]).mae
         series = {m: [part.get((m, s), np.nan) for s in SCENARIOS] for m in models}
         colors = [COLORS[MODELS.index(m)] for m in models]
-        labels = [
-            s.replace("only_sex_and_history", "sex+history").replace("_", " ") for s in SCENARIOS
-        ]
-        grouped_bars(ax, labels, series, colors, lambda v: f"{v:.1f}")
-        ax.tick_params(axis="x", labelrotation=30)
-        ax.set_title(target, loc="left")
-    axes[0].set_ylabel("MAE (kg)")
-    fig.suptitle("Test MAE with inputs hidden", x=0.01, ha="left", color=TEXT)
+        grouped_bars(ax, labels, series, colors, lambda v: f"{v:.1f}", label_size=6)
+        ax.set(title=target, ylabel="MAE (kg)")
+        ax.title.set_ha("left")
+        ax.title.set_x(0)
+    fig.suptitle("Test MAE with inputs hidden", x=0.01, ha="left", color=TEXT, y=1.06)
     fig.tight_layout()
-    fig.legend(*axes[0].get_legend_handles_labels(), loc="upper right", ncol=len(models))
+    model_legend(fig, models)
     save(fig, "hidden_inputs")
 
 

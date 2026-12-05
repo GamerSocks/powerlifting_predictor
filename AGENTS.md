@@ -36,6 +36,7 @@ uv run python -m powerlifting_predictor.features   # -> examples.parquet (~5 s)
 uv run python -m powerlifting_predictor.baselines  # fit and evaluate baselines (4 LightGBM models; several minutes on CPU)
 uv run python -m powerlifting_predictor.train --dist studentt   # or --dist normal; ~11 s/epoch on CPU, max 30 epochs
 uv run python -m powerlifting_predictor.train --dist studentt --history-len 16   # sequence model; ~16 s/epoch
+uv run python -m powerlifting_predictor.train --dist studentt --history-len 16 --hidden 512 --layers 4 --history-dim 128 --name-suffix _big   # bigger variant
 uv run python -m powerlifting_predictor.train --train-rows 20000 --epochs 1   # quick end-to-end check
 uv run python -m powerlifting_predictor.plots      # PNGs from results/*.csv into results/plots/
 ```
