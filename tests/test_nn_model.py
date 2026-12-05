@@ -73,3 +73,15 @@ def test_studentt_intervals_wider_than_normal_for_same_scale():
     out = predict(d, level=0.8)
     z = ((out["high"] - out["mean"])[:, 3] / total_distribution(d).scale).detach()
     assert (z > 1.2816).all() and math.isfinite(z[0].item())
+
+
+def test_weight_decay_skips_biases_and_df():
+    from powerlifting_predictor.train import param_groups
+
+    model = _model("studentt")
+    decayed, plain = param_groups(model, 0.01)
+    assert decayed["weight_decay"] == 0.01 and plain["weight_decay"] == 0.0
+    assert any(p is model.raw_df for p in plain["params"])
+    assert any(p is model.embeddings[0].weight for p in decayed["params"])
+    assert all(p.ndim == 1 or p.ndim == 0 for p in plain["params"])
+    assert len(decayed["params"]) + len(plain["params"]) == len(list(model.parameters()))

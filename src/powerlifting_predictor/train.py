@@ -41,6 +41,15 @@ SCENARIOS = {
 }
 
 
+def param_groups(model: torch.nn.Module, weight_decay: float) -> list[dict]:
+    """Weight decay on weight matrices and embeddings only; not on biases or the Student-t df."""
+    params = list(model.parameters())
+    return [
+        {"params": [p for p in params if p.ndim >= 2], "weight_decay": weight_decay},
+        {"params": [p for p in params if p.ndim < 2], "weight_decay": 0.0},
+    ]
+
+
 def batches(n: int, batch_size: int, shuffle: bool):
     order = torch.randperm(n) if shuffle else torch.arange(n)
     return [order[i : i + batch_size] for i in range(0, n, batch_size)]
@@ -101,6 +110,7 @@ def main() -> None:
     parser.add_argument("--patience", type=int, default=3, help="epochs without val improvement")
     parser.add_argument("--batch-size", type=int, default=4096)
     parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--weight-decay", type=float, default=0.01)
     parser.add_argument("--hide-prob", type=float, default=0.15)
     parser.add_argument("--train-rows", type=int, help="subsample training rows (quick trials)")
     parser.add_argument("--seed", type=int, default=0)
@@ -131,7 +141,7 @@ def main() -> None:
         dist=args.dist,
     )
     model = LiftModel(**model_kwargs).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
+    optimizer = torch.optim.AdamW(param_groups(model, args.weight_decay), lr=args.lr)
 
     best_nll, best_state, stale = float("inf"), None, 0
     for epoch in range(1, args.epochs + 1):
