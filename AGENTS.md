@@ -37,6 +37,10 @@ uv run python -m powerlifting_predictor.baselines  # fit and evaluate baselines 
 
 - **Lint before handing over code.** Run `uv run ruff check .` and `uv run ruff format .` and fix all findings before presenting any code. The config is in `ruff.toml`.
 - **Keep this file up to date.** Whenever commands, structure, tooling or data handling change, update AGENTS.md in the same step.
+- **Show progress in anything slow.** A script must never sit silent long enough to look crashed:
+  - Long loops (model training, epochs, batches, per-model fits) get a `tqdm` progress bar, ideally showing a live metric such as validation error.
+  - Short steps of a few seconds print a status line per step (`print(..., flush=True)`).
+  - This applies to new scripts and whenever an existing step becomes slow.
 - **Commit as you go.** Make a focused commit whenever a piece of work is finished and lint-clean.
 - Installing new libraries is allowed. Add them with `uv add` so they land in `pyproject.toml` and `uv.lock`.
 
