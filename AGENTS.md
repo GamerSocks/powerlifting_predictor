@@ -6,7 +6,7 @@ This file provides guidance to agents when working with code in this repository.
 
 Predict a lifter's future powerlifting total from OpenPowerlifting data (see README.md). MIT licensed.
 
-**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented and trained. The sequence model (GRU over past meets) is implemented but not yet trained on the full data. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
+**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented and trained. The sequence model (GRU over past meets) is trained and is the best model so far (`nn_studentt_seq`). Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
 
 - `clean.py`: raw CSV → `data/processed/sbd_clean.parquet` (one row per lifter per meet, sorted by `Name`, `Date`).
 - `splits.py`: `assign_split(df)` labels each row (a prediction target) as `train`, `val` or `test`.
@@ -76,16 +76,18 @@ uv run python -m powerlifting_predictor.plots      # PNGs from results/*.csv int
 
 ## Results (test split, MAE in kg; full tables in `results/*.csv`)
 
-| Target | Last result | LightGBM | NN Gaussian | NN Student-t |
-|---|---|---|---|---|
-| Squat | 20.3 | 14.7 | 14.9 | 14.8 |
-| Bench | 12.4 | 9.1 | 9.1 | 9.0 |
-| Deadlift | 19.4 | 14.5 | 14.6 | 14.5 |
-| Total | 47.7 | 33.0 (sum of lift models: 32.8) | 33.2 | 33.0 |
-| Total, returning lifters | 30.9 | 21.9 (sum: 21.6) | 21.9 | 21.6 |
-| Total, new lifters | 86.0 | 58.1 (sum: 58.0) | 58.9 | 59.0 |
+| Target | Last result | LightGBM | NN Gaussian | NN Student-t | NN Student-t + sequence |
+|---|---|---|---|---|---|
+| Squat | 20.3 | 14.7 | 14.9 | 14.8 | **14.5** |
+| Bench | 12.4 | 9.1 | 9.1 | 9.0 | **8.9** |
+| Deadlift | 19.4 | 14.5 | 14.6 | 14.5 | **14.3** |
+| Total | 47.7 | 33.0 (sum of lift models: 32.8) | 33.2 | 33.0 | **32.5** |
+| Total, returning lifters | 30.9 | 21.9 (sum: 21.6) | 21.9 | 21.6 | **21.0** |
+| Total, new lifters | 86.0 | 58.1 (sum: **58.0**) | 58.9 | 59.0 | 58.6 |
 
-- **Accuracy:** the first neural model (summary features + MLP) ties with LightGBM; all differences are under 1 kg. To beat it, the model needs information the summary features lack, which is the goal of the planned sequence model over past meets.
+- **Sequence model** (GRU over the last 16 meets): about 3–4% better than LightGBM and the summary-feature NN for returning lifters, on every lift and on both val and test. No gain for new lifters, as expected. It converged (learning rate down to 6e-5), with no overfitting (eval-mode NLL: train 11.84, val 11.60, test 11.51). ν is about 6.1, and its 80% ranges cover 82% (new lifters 77%). It is the best model so far.
+- **Near the data's limit:** three model types land within about 1 kg of each other. Returning lifters are off by about 4.3% of their total, partly irreducible meet-to-meet variation.
+- **Accuracy:** the first neural model (summary features + MLP) ties with LightGBM; all differences are under 1 kg.
 - **Student-t vs. Gaussian:** Student-t is better. Its test NLL is 11.57 vs. 11.84, and its 80% ranges cover 82% of test results vs. 85% (the Gaussian ranges are too wide). The learned ν is about 5.8, so the errors are clearly heavy-tailed. Use Student-t by default.
 - **Calibration gap:** for new lifters, both models' 80% ranges cover only 77%, i.e. they are slightly too narrow.
 - **Hidden inputs (Student-t, total MAE):** no federation +1%, no bodyweight +16%, only sex and history +33%. Federation adds little beyond the history and the tested flag.
