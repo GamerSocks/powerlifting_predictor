@@ -51,7 +51,7 @@ name = "cuda-bindings"
 version = "13.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cuda-pathfinder", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "cuda-pathfinder", marker = "(sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-22-powerlifting-predictor-cu132') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/89/94/e90cb85fbe77d6d9b0d3d3d60c0964a59e7fbcc5b21be64a2fda6aff9e21/cuda_bindings-13.5.0-cp313-cp313-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:cf525b2c2113fdfd2b10899a3e5d280520e970aa13c6ca021e83d9d02f895ed1", size = 7388832, upload-time = "2026-11-05T12:06:11.458Z" },
@@ -94,40 +94,40 @@ wheels = [
 
 [package.optional-dependencies]
 cublas = [
-    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
-    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
+    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
 ]
 cudart = [
-    { name = "nvidia-cuda-runtime", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
+    { name = "nvidia-cuda-runtime", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
 ]
 cufft = [
-    { name = "nvidia-cufft", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
+    { name = "nvidia-cufft", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
 ]
 cufile = [
-    { name = "nvidia-cufile", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
+    { name = "nvidia-cufile", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
 ]
 cupti = [
-    { name = "nvidia-cuda-cupti", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
+    { name = "nvidia-cuda-cupti", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
 ]
 cusolver = [
-    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
-    { name = "nvidia-cusolver", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
-    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
+    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "nvidia-cusolver", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
 ]
 cusparse = [
-    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
+    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
 ]
 nvjitlink = [
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
 ]
 nvrtc = [
-    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
+    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
 ]
 nvtx = [
-    { name = "nvidia-nvtx", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'" },
+    { name = "nvidia-nvtx", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132' or extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132'" },
 ]
 
 [[package]]
@@ -391,7 +391,7 @@ name = "nvidia-cublas"
 version = "13.4.1.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cuda-nvrtc", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "nvidia-cuda-nvrtc", marker = "(sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-22-powerlifting-predictor-cu132') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d0/a0/5cd9d4b08a8320f7ca150ee0d66c97e98092922e338336cb4b62da7500c3/nvidia_cublas-13.4.1.3-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:4eb1472bf92b741e7cf24da7978dde251b58ddec2092d9f6a04f3623eb4e9a15", size = 513048232, upload-time = "2026-07-16T09:45:07.751Z" },
@@ -445,7 +445,7 @@ name = "nvidia-cudnn-cu13"
 version = "9.26.0.51"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "nvidia-cublas", marker = "(sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-22-powerlifting-predictor-cu132') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c5/1c/01e1dd3dec6ffe0baaff7e722b8946d867353d05a01301f128f1730fde0b/nvidia_cudnn_cu13-9.26.0.51-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:8e5b4f5eccff721416f70ecf4353172fc4d5cdd8ca869fe6f983a4a5b0147b20", size = 595329497, upload-time = "2026-09-10T16:45:39.945Z" },
@@ -458,7 +458,7 @@ name = "nvidia-cufft"
 version = "12.2.0.57"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-nvjitlink", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "nvidia-nvjitlink", marker = "(sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-22-powerlifting-predictor-cu132') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/07/8d/f650e6d527f9d22b5ded906c000eaebb037721c06d4ecd906df62f300979/nvidia_cufft-12.2.0.57-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:1ed438568ae1088ba2c25789d10205d4104b8b140b7bd942e39a787947a0fb74", size = 218244742, upload-time = "2026-07-16T09:47:08.76Z" },
@@ -480,9 +480,9 @@ name = "nvidia-cusolver"
 version = "12.2.0.11"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
-    { name = "nvidia-cusparse", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
-    { name = "nvidia-nvjitlink", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "nvidia-cublas", marker = "(sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-22-powerlifting-predictor-cu132') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "nvidia-cusparse", marker = "(sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-22-powerlifting-predictor-cu132') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "nvidia-nvjitlink", marker = "(sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-22-powerlifting-predictor-cu132') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/60/df/9e6b603f1d64040ce3e076e9bce1b78e2d588d0aabc9783f351cecd861ab/nvidia_cusolver-12.2.0.11-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:8be097fca28de6be0990ab216ee9b804dd51077e1d1d83acf6c9850650bdc64d", size = 250383075, upload-time = "2026-07-16T09:50:16.355Z" },
@@ -495,7 +495,7 @@ name = "nvidia-cusparse"
 version = "12.7.10.12"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-nvjitlink", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "nvidia-nvjitlink", marker = "(sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-22-powerlifting-predictor-cu132') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/60/35/abbd278fb6d039fcfb5175efa10a21007a11878bec59920d84854b47d766/nvidia_cusparse-12.7.10.12-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:597eff2cd83e3ab1d1e3a0dce9c9c879d77cf64ec2659bfdb5af6a5d02e7aaa9", size = 169043093, upload-time = "2026-07-16T09:51:37.058Z" },
@@ -538,7 +538,7 @@ name = "nvidia-nvshmem-cu13"
 version = "3.7.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cuda-cccl", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "nvidia-cuda-cccl", marker = "(sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-22-powerlifting-predictor-cu132') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/81/11/1767ef120299972822a43aceffbc81ac813aad2089d817e36e4e12aa4c9c/nvidia_nvshmem_cu13-3.7.2-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:0e748308b9e0a8a8d81859353f3e6c98fbe85a85f652a915a2ba60149a0bd124", size = 135174619, upload-time = "2026-07-17T19:24:15.404Z" },
@@ -553,6 +553,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/49/ee/16bde09927e7ffacd50b117cd7d1dc764d145f03249fc41fdf6dfba3301f/nvidia_nvtx-13.2.86-py3-none-manylinux1_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:968ce72baee2a01791c7d3254000eac81f24677b0b91c62d21b449a1f309c245", size = 153463, upload-time = "2026-07-16T09:41:23.242Z" },
     { url = "https://files.pythonhosted.org/packages/52/5f/74e2d29240de30a971d59ca20f4a3c4f2720cd49752809eeb4177d385c2c/nvidia_nvtx-13.2.86-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:1c6ae1be92fba569dd271f7b9b3056f99f5642726dc6c53d1b93ae4110c398fb", size = 154292, upload-time = "2026-07-16T09:40:53.791Z" },
     { url = "https://files.pythonhosted.org/packages/df/b3/00239b7a93d2f44dabce1c2b5579d275e83678d6699727ec43de427523ac/nvidia_nvtx-13.2.86-py3-none-win_amd64.whl", hash = "sha256:7f3f430a87bb1e2db3371832d21a5c1efcf77bef7cacfd772fd71649e121cd58", size = 142533, upload-time = "2026-07-16T10:03:02.777Z" },
+]
+
+[[package]]
+name = "opt-einsum"
+version = "3.4.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/8c/b9/2ac072041e899a52f20cf9510850ff58295003aa75525e58343591b0cbfb/opt_einsum-3.4.0.tar.gz", hash = "sha256:96ca72f1b886d148241348783498194c577fa30a8faac108586b14f1ba4473ac", size = 63004, upload-time = "2024-09-26T14:33:24.483Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/23/cd/066e86230ae37ed0be70aae89aabf03ca8d9f39c8aea0dec8029455b5540/opt_einsum-3.4.0-py3-none-any.whl", hash = "sha256:69bb92469f86a1565195ece4ac0323943e83477171b91d24c35afe028a90d7cd", size = 71932, upload-time = "2024-09-26T14:33:23.039Z" },
 ]
 
 [[package]]
@@ -640,10 +649,12 @@ dependencies = [
 
 [package.optional-dependencies]
 cpu = [
+    { name = "pyro-ppl" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
 ]
 cu132 = [
+    { name = "pyro-ppl" },
     { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" } },
 ]
 
@@ -658,6 +669,8 @@ requires-dist = [
     { name = "lightgbm", specifier = ">=4.7.0" },
     { name = "pandas", specifier = ">=3.1.2" },
     { name = "pyarrow", specifier = ">=26.0.1" },
+    { name = "pyro-ppl", marker = "extra == 'cpu'", specifier = ">=1.9" },
+    { name = "pyro-ppl", marker = "extra == 'cu132'", specifier = ">=1.9" },
     { name = "scikit-learn", specifier = ">=1.9.1" },
     { name = "torch", marker = "extra == 'cpu'", specifier = ">=2.15.0", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "powerlifting-predictor", extra = "cpu" } },
     { name = "torch", marker = "extra == 'cu132'", specifier = ">=2.15.0", index = "https://download.pytorch.org/whl/cu132", conflict = { package = "powerlifting-predictor", extra = "cu132" } },
@@ -721,6 +734,33 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/49/2e/ced460408999b33da6b31b0021b0f37d329e202d4169aeb164493778f25b/pygments-2.21.0.tar.gz", hash = "sha256:610ca751c9bc2492b38eb9a38a7fbc93edbbb2d7182edaf34e66ae493dee5c8c", size = 5005329, upload-time = "2026-08-17T08:02:48.824Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl", hash = "sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9", size = 1250147, upload-time = "2026-08-17T08:02:44.912Z" },
+]
+
+[[package]]
+name = "pyro-api"
+version = "0.1.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/25/d7/a0812f5c16b0d4464f80a64a44626c5fe200098070be0f32436dbb662775/pyro-api-0.1.2.tar.gz", hash = "sha256:a1b900d9580aa1c2fab3b123ab7ff33413744da7c5f440bd4aadc4d40d14d920", size = 7349, upload-time = "2020-05-15T16:17:41.501Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fc/81/957ae78e6398460a7230b0eb9b8f1cb954c5e913e868e48d89324c68cec7/pyro_api-0.1.2-py3-none-any.whl", hash = "sha256:10e0e42e9e4401ce464dab79c870e50dfb4f413d326fa777f3582928ef9caf8f", size = 11981, upload-time = "2020-05-15T16:17:40.492Z" },
+]
+
+[[package]]
+name = "pyro-ppl"
+version = "1.9.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "opt-einsum" },
+    { name = "pyro-api" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "tqdm" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/be/7c/e140e52537016af9d9f3d9cd3fc4e0bdfed8ff670985e1326d3ee21010c2/pyro_ppl-1.9.2.tar.gz", hash = "sha256:e4a4b089023777c0bc98c01db4c6ed5e39a1001985ebccfe210dc545bf5b24dd", size = 573958, upload-time = "2026-10-03T18:23:46.639Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/45/65/bc5253ac2542e25fac17f7ede4946f9f70f5b415fe788f49c3d31e548a58/pyro_ppl-1.9.2-py3-none-any.whl", hash = "sha256:4fa9a96e1af113a8b2bdf5d54299f6a86b05aa6f1be1761f520a7114c186902a", size = 760692, upload-time = "2026-10-03T18:23:45.434Z" },
 ]
 
 [[package]]
@@ -921,13 +961,13 @@ resolution-markers = [
     "python_full_version < '3.14' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "filelock", marker = "sys_platform == 'darwin'" },
-    { name = "fsspec", marker = "sys_platform == 'darwin'" },
-    { name = "jinja2", marker = "sys_platform == 'darwin'" },
-    { name = "networkx", marker = "sys_platform == 'darwin'" },
-    { name = "setuptools", marker = "sys_platform == 'darwin'" },
-    { name = "sympy", marker = "sys_platform == 'darwin'" },
-    { name = "typing-extensions", marker = "sys_platform == 'darwin'" },
+    { name = "filelock", marker = "(sys_platform == 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "fsspec", marker = "(sys_platform == 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "jinja2", marker = "(sys_platform == 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "networkx", marker = "(sys_platform == 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "setuptools", marker = "(sys_platform == 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "sympy", marker = "(sys_platform == 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "typing-extensions", marker = "(sys_platform == 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0-cp313-cp313-macosx_14_0_arm64.whl", hash = "sha256:fbefd73b521d3c75c5a1d7c77056b2c6339b81468d14d4e33c55f525418a5855", upload-time = "2026-10-28T13:17:07Z" },
@@ -950,13 +990,13 @@ resolution-markers = [
     "python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
-    { name = "filelock", marker = "sys_platform != 'darwin'" },
-    { name = "fsspec", marker = "sys_platform != 'darwin'" },
-    { name = "jinja2", marker = "sys_platform != 'darwin'" },
-    { name = "networkx", marker = "sys_platform != 'darwin'" },
-    { name = "setuptools", marker = "sys_platform != 'darwin'" },
-    { name = "sympy", marker = "sys_platform != 'darwin'" },
-    { name = "typing-extensions", marker = "sys_platform != 'darwin'" },
+    { name = "filelock", marker = "(sys_platform != 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "fsspec", marker = "(sys_platform != 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "jinja2", marker = "(sys_platform != 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "networkx", marker = "(sys_platform != 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "setuptools", marker = "(sys_platform != 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "sympy", marker = "(sys_platform != 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "typing-extensions", marker = "(sys_platform != 'darwin' and extra == 'extra-22-powerlifting-predictor-cpu') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp313-cp313-linux_s390x.whl", hash = "sha256:88f5fe2c5d25a809a315a4a3f494e367539a307356f37752d89cd0b9d84f175a", upload-time = "2026-10-28T13:18:52Z" },
@@ -993,20 +1033,20 @@ resolution-markers = [
     "python_full_version < '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
-    { name = "cuda-bindings", marker = "python_full_version < '3.15' and sys_platform == 'linux'" },
+    { name = "cuda-bindings", marker = "(python_full_version < '3.15' and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
     { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"], marker = "(sys_platform == 'linux' or extra == 'extra-22-powerlifting-predictor-cpu') and extra == 'extra-22-powerlifting-predictor-cu132'" },
-    { name = "filelock" },
-    { name = "fsspec" },
-    { name = "jinja2" },
-    { name = "networkx" },
-    { name = "nvidia-cudnn-cu13", marker = "sys_platform == 'linux'" },
-    { name = "nvidia-cusparselt-cu13", marker = "sys_platform == 'linux'" },
-    { name = "nvidia-nccl-cu13", marker = "sys_platform == 'linux'" },
-    { name = "nvidia-nvshmem-cu13", marker = "sys_platform == 'linux'" },
-    { name = "setuptools" },
-    { name = "sympy" },
-    { name = "triton", marker = "python_full_version < '3.16' and sys_platform == 'linux'" },
-    { name = "typing-extensions" },
+    { name = "filelock", marker = "extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "fsspec", marker = "extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "jinja2", marker = "extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "networkx", marker = "extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "nvidia-cudnn-cu13", marker = "(sys_platform == 'linux' or extra == 'extra-22-powerlifting-predictor-cpu') and extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "nvidia-cusparselt-cu13", marker = "(sys_platform == 'linux' or extra == 'extra-22-powerlifting-predictor-cpu') and extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "nvidia-nccl-cu13", marker = "(sys_platform == 'linux' or extra == 'extra-22-powerlifting-predictor-cpu') and extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "nvidia-nvshmem-cu13", marker = "(sys_platform == 'linux' or extra == 'extra-22-powerlifting-predictor-cpu') and extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "setuptools", marker = "extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "sympy", marker = "extra == 'extra-22-powerlifting-predictor-cu132'" },
+    { name = "triton", marker = "(python_full_version < '3.16' and sys_platform == 'linux' and extra == 'extra-22-powerlifting-predictor-cu132') or (extra == 'extra-22-powerlifting-predictor-cpu' and extra == 'extra-22-powerlifting-predictor-cu132')" },
+    { name = "typing-extensions", marker = "extra == 'extra-22-powerlifting-predictor-cu132'" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cu132/torch-2.15.0%2Bcu132-cp313-cp313-manylinux_2_28_aarch64.whl", hash = "sha256:022983253b6eac844f370225c61b00b5b2b4cac46b4c7a78caabccf90fafb7e7", upload-time = "2026-10-28T13:25:11Z" },
