@@ -10,8 +10,8 @@ Predict a lifter's future powerlifting total from OpenPowerlifting data (see REA
 
 - `clean.py`: raw CSV → `data/processed/sbd_clean.parquet` (one row per lifter per meet, sorted by `Name`, `Date`).
 - `splits.py`: `assign_split(df)` labels each row (a prediction target) as `train`, `val` or `test`.
-- `features.py`: clean table → `data/processed/examples.parquet`, one example per row: split, target `TotalKg`, target-meet inputs and summary features of the lifter's *earlier* meets only (NaN when there are none).
-- `baselines.py`: fits on `train` and reports MAE and RMSE on `val` and `test`, overall and split into returning lifters (`n_prev > 0`) and new lifters. Prints the table and saves it to `results/baselines.csv` (tracked in git, so changes show up in diffs).
+- `features.py`: clean table → `data/processed/examples.parquet`, one example per row: split, four targets (`TotalKg`, `Best3SquatKg`, `Best3BenchKg`, `Best3DeadliftKg`), target-meet inputs, and summary features of the lifter's *earlier* meets only (NaN when there are none), including previous, previous-same-equipment and best earlier value of each lift.
+- `baselines.py`: fits on `train` and reports MAE and RMSE per target on `val` and `test`, overall and split into returning lifters (`n_prev > 0`) and new lifters. `lightgbm_sum` predicts the total as the sum of the three lift models, to compare with predicting it directly. Prints the table and saves it to `results/baselines.csv` (tracked in git, so changes show up in diffs).
 
 ## Setup and commands
 
@@ -27,7 +27,7 @@ uv run pytest tests/test_x.py::test_name   # a single test
 uv add <pkg>             # add a runtime dependency (uv add --dev for tooling)
 uv run python -m powerlifting_predictor.clean      # raw CSV -> sbd_clean.parquet (~10 s)
 uv run python -m powerlifting_predictor.features   # -> examples.parquet (~5 s)
-uv run python -m powerlifting_predictor.baselines  # fit and evaluate baselines (a few minutes on CPU)
+uv run python -m powerlifting_predictor.baselines  # fit and evaluate baselines (4 LightGBM models; several minutes on CPU)
 ```
 
 - PyTorch comes from an extra, so plain `uv sync` without `--extra` uninstalls it. `uv run` keeps whatever is installed.
@@ -44,7 +44,8 @@ uv run python -m powerlifting_predictor.baselines  # fit and evaluate baselines 
 
 - **Task:** given a lifter's past meets plus the target meet's conditions (date, bodyweight, equipment, tested, federation), predict that meet's SBD total. With an empty history, the same model predicts for a new lifter.
 - **Bodyweight, not weight class:** use `BodyweightKg` as a continuous input, so moves between weight classes need no data from the new class. Old and new weight-class systems therefore don't matter, and all years are kept.
-- **Output:** a range (mean plus uncertainty, or percentiles) rather than a single number, if it evaluates better.
+- **Targets:** squat, bench and deadlift (best of three attempts) and the total. The PyTorch model predicts the three lifts jointly as a multivariate normal (means plus a 3×3 covariance, `torch.distributions.MultivariateNormal`). The total is their sum, so lifts and total always agree, and the total's range accounts for the lifts being correlated. Rows without a lift breakdown (0.5%) train on the total only.
+- **Output:** a range (mean plus uncertainty) rather than a single number.
 - **Optional inputs:** only `Sex` is required. Every other target-meet input (federation, bodyweight, age, tested, equipment, date gap, …) may be unknown:
   - During training, each optional input is randomly hidden (about 15% per input per example; "feature dropout").
   - A hidden category uses its "unknown" embedding entry. A hidden number gets a neutral fill value plus a "missing" flag.
@@ -59,7 +60,7 @@ uv run python -m powerlifting_predictor.baselines  # fit and evaluate baselines 
   - Every lifter's first meet is also a new-lifter example; about half the lifters have only one meet.
 - **Baselines first:** "last total", "last total plus average progression", and LightGBM. The neural model has to beat them.
 
-## Baseline results (test split, MAE in kg)
+## Baseline results (test split, MAE in kg; total only, from before lift targets were added — refresh from `results/baselines.csv`)
 
 | Baseline | All | Returning lifters | New lifters |
 |---|---|---|---|
