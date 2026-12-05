@@ -16,13 +16,14 @@ from matplotlib.ticker import MaxNLocator
 RESULTS_DIR = Path("results")
 PLOTS_DIR = RESULTS_DIR / "plots"
 NN_MODELS = ["nn_normal", "nn_studentt"]
-MODELS = ["last", "lightgbm", *NN_MODELS]  # fixed order = fixed colour per model
+# Fixed order = fixed colour per model. lightgbm_sum (total only) = sum of the lift models.
+MODELS = ["last", "lightgbm", "lightgbm_sum", *NN_MODELS]
 TARGETS = ["squat", "bench", "deadlift", "total"]
 SCENARIOS = ["all_inputs", "no_federation", "no_bodyweight", "only_sex_and_history"]
 INTERVAL_LEVEL = 0.8
 
 # Categorical colours in fixed order (validated reference palette, light mode).
-COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600"]
+COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"]
 TEXT, TEXT_SECONDARY, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
 
 plt.rcParams.update(
@@ -114,13 +115,13 @@ def plot_learning_curves() -> None:
 def plot_mae(results: pd.DataFrame) -> None:
     """MAE per target and model on test, for returning and new lifters."""
     df = results[(results.split == "test") & (results.scenario == "all_inputs")]
-    models = [m for m in MODELS if m in set(df.model)]
-    fig, axes = plt.subplots(2, len(TARGETS), figsize=(13, 7), sharey=False)
+    fig, axes = plt.subplots(2, len(TARGETS), figsize=(14, 7), sharey=False)
     for row, segment in enumerate(["returning", "new"]):
         for col, target in enumerate(TARGETS):
             ax = axes[row, col]
             part = df[(df.segment == segment) & (df.target == target)].set_index("model")
-            values = [part.mae.get(m, np.nan) for m in models]
+            models = [m for m in MODELS if m in part.index]  # lightgbm_sum: total only
+            values = [part.mae[m] for m in models]
             bars = ax.bar(
                 models,
                 values,
@@ -141,6 +142,9 @@ def plot_mae(results: pd.DataFrame) -> None:
 
 def plot_coverage(results: pd.DataFrame) -> None:
     """Share of test results inside the 80% interval, per target and scenario."""
+    if "coverage" not in results:  # only the neural models predict intervals
+        print("  skipped coverage (no neural model results yet)")
+        return
     df = results[(results.split == "test") & (results.segment == "all")].dropna(subset="coverage")
     models = [m for m in NN_MODELS if m in set(df.model)]
     if not models:

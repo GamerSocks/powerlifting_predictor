@@ -27,3 +27,4 @@ htmlcov/
 
 # Jupyter
 .ipynb_checkpoints/
+results/plots/

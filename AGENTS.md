@@ -15,7 +15,7 @@ Predict a lifter's future powerlifting total from OpenPowerlifting data (see REA
 - `nn_data.py`: `Preprocessor` (fit on train) turns examples into tensors. Categories get vocabularies with index 0 = unknown; numeric inputs are clipped to the train 0.5–99.5% quantiles and standardised, with missing flags. `HIDEABLE_GROUPS` and `hide`/`random_hide`/`hide_groups` mark optional target-meet inputs as unknown. Hiding "equipment" also hides the `*_same_eq` history features, and hiding "date" hides the day-gap features, since both depend on the target meet.
 - `nn_model.py`: `LiftModel`, an MLP with category embeddings that outputs a joint distribution over squat, bench and deadlift in kg. The distribution is a multivariate normal, or a multivariate Student-t (from Pyro) with one learned degrees-of-freedom value. `nll()` is the loss; it falls back to the total for rows without a lift breakdown. `predict()` gives means and 80% intervals for the lifts and the total.
 - `train.py`: trains with AdamW (weight decay 0.01 on weight matrices and embeddings only, not on biases or the Student-t df), random input hiding (15% per group), and early stopping on val NLL. Saves `checkpoints/nn_<dist>.pt` (weights, model arguments and preprocessor; gitignored), `results/nn_<dist>.csv` (MAE, RMSE and 80% interval coverage per target, split, segment and hidden-input scenario) and `results/nn_<dist>_history.csv` (train and val NLL per epoch).
-- `plots.py`: reads the CSVs in `results/` and writes PNGs to `results/plots/`: learning curves, MAE by model, interval coverage, and MAE with inputs hidden. Plots whose inputs don't exist yet are skipped. Colours are the validated reference palette in fixed order (one colour per model or scenario), with value labels on the bars.
+- `plots.py`: reads the CSVs in `results/` and writes PNGs to `results/plots/`: learning curves, MAE by model, interval coverage, and MAE with inputs hidden. Plots whose inputs don't exist yet are skipped, so it also works with only the baseline results; PNGs are gitignored (regenerate them). Colours are the validated reference palette in fixed order (one colour per model or scenario), with value labels on the bars.
 
 ## Setup and commands
 
@@ -26,6 +26,7 @@ uv sync --extra cpu      # CPU-only PyTorch (this dev machine has no GPU)
 uv sync --extra cu132    # or: NVIDIA GPU, CUDA 13.2 build of PyTorch
 uv run ruff check .      # lint
 uv run ruff format .     # format
+uv run pyright           # type check (config in pyproject.toml; Pylance in VS Code uses the same)
 uv run pytest            # all tests
 uv run pytest tests/test_x.py::test_name   # a single test
 uv add <pkg>             # add a runtime dependency (uv add --dev for tooling)
@@ -42,7 +43,7 @@ uv run python -m powerlifting_predictor.plots      # PNGs from results/*.csv int
 
 ## Working rules
 
-- **Lint before handing over code.** Run `uv run ruff check .` and `uv run ruff format .` and fix all findings before presenting any code. The config is in `ruff.toml`.
+- **Lint and type-check before handing over code.** Run `uv run ruff check .`, `uv run ruff format .` and `uv run pyright`, and fix all findings before presenting any code. Ruff's config is in `ruff.toml`; Pyright's is under `[tool.pyright]` in `pyproject.toml` (standard mode, with `pandas-stubs` installed).
 - **Keep this file up to date.** Whenever commands, structure, tooling or data handling change, update AGENTS.md in the same step.
 - **Show progress in anything slow.** A script must never sit silent long enough to look crashed:
   - Long loops (model training, epochs, batches, per-model fits) get a `tqdm` progress bar, ideally showing a live metric such as validation error.
