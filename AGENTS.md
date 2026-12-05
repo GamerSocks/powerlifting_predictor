@@ -6,7 +6,7 @@ This file provides guidance to agents when working with code in this repository.
 
 Predict a lifter's future powerlifting total from OpenPowerlifting data (see README.md). MIT licensed.
 
-**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented; the model has not yet been trained on the full data. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
+**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented and trained; next is a sequence model over each lifter's past meets. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
 
 - `clean.py`: raw CSV → `data/processed/sbd_clean.parquet` (one row per lifter per meet, sorted by `Name`, `Date`).
 - `splits.py`: `assign_split(df)` labels each row (a prediction target) as `train`, `val` or `test`.
@@ -72,21 +72,24 @@ uv run python -m powerlifting_predictor.plots      # PNGs from results/*.csv int
   - Every lifter's first meet is also a new-lifter example; about half the lifters have only one meet.
 - **Baselines first:** "last total", "last total plus average progression", and LightGBM. The neural model has to beat them.
 
-## Baseline results (test split, MAE in kg; full table in `results/baselines.csv`)
+## Results (test split, MAE in kg; full tables in `results/*.csv`)
 
-| Target | Last result | LightGBM | LightGBM, returning | LightGBM, new |
+| Target | Last result | LightGBM | NN Gaussian | NN Student-t |
 |---|---|---|---|---|
-| Squat | 20.3 | 14.7 | 10.4 | 24.7 |
-| Bench | 12.4 | 9.1 | 6.1 | 15.7 |
-| Deadlift | 19.4 | 14.5 | 10.5 | 23.6 |
-| Total (direct) | 47.7 | 33.0 | 21.9 | 58.1 |
-| Total (sum of lift models) | — | **32.8** | **21.6** | **58.0** |
+| Squat | 20.3 | 14.7 | 14.9 | 14.8 |
+| Bench | 12.4 | 9.1 | 9.1 | 9.0 |
+| Deadlift | 19.4 | 14.5 | 14.6 | 14.5 |
+| Total | 47.7 | 33.0 (sum of lift models: 32.8) | 33.2 | 33.0 |
+| Total, returning lifters | 30.9 | 21.9 (sum: 21.6) | 21.9 | 21.6 |
+| Total, new lifters | 86.0 | 58.1 (sum: 58.0) | 58.9 | 59.0 |
 
-- **The neural model has to beat LightGBM.** Summing the three lift predictions is slightly better than predicting the total directly, which supports predicting lifts and summing them.
-- **Lift errors partly cancel:** the sum of the lift errors (about 27 kg for returning lifters) exceeds the total error (21.6 kg), so lift errors aren't fully correlated.
-- **Errors have heavy tails:** RMSE/MAE is about 1.6–1.7, against 1.25 for a normal distribution. Consider a heavy-tailed likelihood (e.g. Student-t) or watch out for name-collision outliers.
-- **Extrapolating the average progression** (total only) is worse than repeating the last result, because gains slow down over time.
-- **Val and test scores agree closely,** so there's no sign of overfitting to the validation set.
+- **Accuracy:** the first neural model (summary features + MLP) ties with LightGBM; all differences are under 1 kg. To beat it, the model needs information the summary features lack, which is the goal of the planned sequence model over past meets.
+- **Student-t vs. Gaussian:** Student-t is better. Its test NLL is 11.57 vs. 11.84, and its 80% ranges cover 82% of test results vs. 85% (the Gaussian ranges are too wide). The learned ν is about 5.8, so the errors are clearly heavy-tailed. Use Student-t by default.
+- **Calibration gap:** for new lifters, both models' 80% ranges cover only 77%, i.e. they are slightly too narrow.
+- **Hidden inputs (Student-t, total MAE):** no federation +1%, no bodyweight +16%, only sex and history +33%. Federation adds little beyond the history and the tested flag.
+- **No overfitting:** in eval mode, the train NLL (11.90) is *worse* than val (11.65) and test (11.57), because the pre-2024 data is noisier. Val NLL never rose during training.
+- **Convergence:** Student-t converged (learning rate halved down to 1.6e-5, val NLL flat). The Gaussian model was still improving slightly when it hit the 30-epoch cap.
+- **Baselines:** summing the three LightGBM lift models is slightly better than predicting the total directly. Extrapolating the average progression is worse than repeating the last result. Lift errors partly cancel in the total. Errors are heavy-tailed (RMSE/MAE about 1.6).
 
 ## Data
 
