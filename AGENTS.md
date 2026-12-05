@@ -41,6 +41,12 @@ uv run python -m powerlifting_predictor.clean   # rebuild data/processed/sbd_cle
 - **Task:** given a lifter's past meets plus the target meet's conditions (date, bodyweight, equipment, tested, federation), predict that meet's SBD total. With an empty history, the same model predicts for a new lifter.
 - **Bodyweight, not weight class:** use `BodyweightKg` as a continuous input, so moves between weight classes need no data from the new class. Old and new weight-class systems therefore don't matter, and all years are kept.
 - **Output:** a range (mean plus uncertainty, or percentiles) rather than a single number, if it evaluates better.
+- **Optional inputs:** only `Sex` is required. Every other target-meet input (federation, bodyweight, age, tested, equipment, date gap, …) may be unknown:
+  - During training, each optional input is randomly hidden (about 15% per input per example; "feature dropout").
+  - A hidden category uses its "unknown" embedding entry. A hidden number gets a neutral fill value plus a "missing" flag.
+  - Don't hard-code defaults such as "same federation as last time". The model infers them from the lifter's history, and the predicted range widens when inputs are missing.
+  - For a new lifter with an unknown bodyweight, the caller can simply pass an estimated bodyweight.
+  - Evaluation reports accuracy both with all inputs given and with typical inputs hidden.
 - **Placing is not used,** neither as input nor as target. Meet rankings can later be derived by predicting every entrant's total.
 - **Evaluation:** train, validation and test sets, decided per target row in `splits.py`:
   - 5% of lifters (chosen by a stable sha256 hash of `Name`) are held out entirely as `val`, and another 5% as `test`. They test the new-lifter case.
