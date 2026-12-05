@@ -6,7 +6,10 @@ This file provides guidance to agents when working with code in this repository.
 
 Predict a lifter's future powerlifting total from OpenPowerlifting data (see README.md). MIT licensed.
 
-**Status:** environment and tooling are set up; no model code yet. Package code lives in `src/powerlifting_predictor/`, tests go in `tests/`.
+**Status:** data cleaning and the train/val/test split are done; baselines and the model are next. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`.
+
+- `clean.py`: raw CSV → `data/processed/sbd_clean.parquet` (one row per lifter per meet, sorted by `Name`, `Date`). All later steps read this file, not the CSV.
+- `splits.py`: `assign_split(df)` labels each row (a prediction target) as `train`, `val` or `test`.
 
 ## Setup and commands
 
@@ -20,6 +23,7 @@ uv run ruff format .     # format
 uv run pytest            # all tests
 uv run pytest tests/test_x.py::test_name   # a single test
 uv add <pkg>             # add a runtime dependency (uv add --dev for tooling)
+uv run python -m powerlifting_predictor.clean   # rebuild data/processed/sbd_clean.parquet (~10 s)
 ```
 
 - PyTorch comes from an extra, so plain `uv sync` without `--extra` uninstalls it. `uv run` keeps whatever is installed.
@@ -38,7 +42,11 @@ uv add <pkg>             # add a runtime dependency (uv add --dev for tooling)
 - **Bodyweight, not weight class:** use `BodyweightKg` as a continuous input, so moves between weight classes need no data from the new class. Old and new weight-class systems therefore don't matter, and all years are kept.
 - **Output:** a range (mean plus uncertainty, or percentiles) rather than a single number, if it evaluates better.
 - **Placing is not used,** neither as input nor as target. Meet rankings can later be derived by predicting every entrant's total.
-- **Evaluation:** train, validation and test sets. Split by date, and also hold out whole lifters to test the new-lifter case. Every lifter's first meet is a new-lifter example; about half the lifters have only one meet.
+- **Evaluation:** train, validation and test sets, decided per target row in `splits.py`:
+  - 5% of lifters (chosen by a stable sha256 hash of `Name`) are held out entirely as `val`, and another 5% as `test`. They test the new-lifter case.
+  - All other rows are split by date: before 2024 is `train`, 2024 is `val`, 2025 onward is `test`.
+  - The result is roughly 69% train, 13% val and 18% test. History features may use any earlier meet of the same lifter, including ones from an earlier split.
+  - Every lifter's first meet is also a new-lifter example; about half the lifters have only one meet.
 - **Baselines first:** "last total", "last total plus average progression", and LightGBM. The neural model has to beat them.
 
 ## Data
@@ -54,6 +62,9 @@ uv add <pkg>             # add a runtime dependency (uv add --dev for tooling)
 - **Event:** `SBD` only, with a valid `TotalKg`.
 - **Equipment:** keep `Raw`, `Wraps` and `Single-ply`; drop `Multi-ply`, `Unlimited` and `Straps`.
 - **Federations:** drop the Texas high-school federations `THSPA` and `THSWPA`. They are about 28% of the SBD results: teenagers, Single-ply or Unlimited equipment only, and 94% missing `Age`.
+- **Plausibility:** `BodyweightKg` must be present and between 30 and 300 kg, and `TotalKg` at least 50 kg (removes child lifters and entry errors). The `Mx` sex category (164 rows) is dropped.
+- **Duplicates:** same lifter, same day and same total are collapsed into one row (one performance listed in several divisions). If one name has *different* totals on the same day, that is almost always two people sharing a name, so every row of that name is dropped.
+- **Result:** 1.76M rows, 627k lifters, 313k of them with 2+ meets, giving about 1.13M "previous meet → next meet" pairs.
 - **Drug testing:** `Tested` is a model input. It describes the meet's category, not the lifter: an untested result can come from a drug-free lifter, and moving from tested to untested meets can raise a lifter's total sharply. Treat the history of tested and untested meets as signal.
 - We use only the full dataset. The IPF-only OpenIPF export was dropped because it is a strict subset and leaves gaps in the histories of lifters who also compete outside the IPF.
 
@@ -64,5 +75,5 @@ uv add <pkg>             # add a runtime dependency (uv add --dev for tooling)
 - **Totals are only comparable within the same `Event` and `Equipment`.** `SBD` is full power; `B`, `BD` and the others are partial events. `Raw` and `Single-ply` totals differ a lot.
 - **Attempt columns** (`Squat1Kg`, etc.) use negative values for failed attempts. 4th attempts don't count toward the total. Many federations only report the `Best3*Kg` columns.
 - **`Age`** is either exact (`23`) or approximate (`23.5`, meaning 23 or 24). It is often missing; `AgeClass` and `BirthYearClass` are coarser fallbacks.
-- **Duplicates:** some rows are exact duplicates, and many SBD rows repeat the same lifter on the same date (one performance entered in several divisions). Deduplicate on `Name` + `Date` before building histories.
+- **Undetected name collisions:** the source doesn't always tell apart people who share a name. `clean.py` only catches collisions on the same day; collisions across different days may remain and show up as implausible jumps in bodyweight or total.
 - **CSV format:** no quoted fields and no commas inside fields.
