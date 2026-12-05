@@ -2,6 +2,7 @@
 
 All baselines are fit on the "train" rows of data/processed/examples.parquet and evaluated on
 "val" and "test" (MAE and RMSE in kg, overall and for returning and new lifters).
+The results table is printed and saved to results/baselines.csv.
 """
 
 from pathlib import Path
@@ -11,10 +12,11 @@ import numpy as np
 import pandas as pd
 
 EXAMPLES_PATH = Path("data/processed/examples.parquet")
+RESULTS_CSV = Path("results/baselines.csv")
 NON_FEATURES = ["Name", "Date", "split", "TotalKg"]
 LGBM_PARAMS = {
     "objective": "l1",
-    "n_estimators": 2000,
+    "n_estimators": 10000,
     "learning_rate": 0.05,
     "num_leaves": 63,
     "random_state": 0,
@@ -107,6 +109,10 @@ def main() -> None:
             tables.append(metrics(part, predict(part)).assign(baseline=name, split=split))
     table = pd.concat(tables)[["baseline", "split", "segment", "n", "mae", "rmse"]]
     print(table.to_string(index=False, float_format="%.1f"))
+
+    RESULTS_CSV.parent.mkdir(parents=True, exist_ok=True)
+    table.to_csv(RESULTS_CSV, index=False, float_format="%.2f")
+    print(f"written to {RESULTS_CSV}")
 
 
 if __name__ == "__main__":
