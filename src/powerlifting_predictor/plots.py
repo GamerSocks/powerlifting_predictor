@@ -1,0 +1,201 @@
+"""Plot training curves and evaluation results from the CSVs in results/.
+
+Writes PNGs to results/plots/. Plots whose input files don't exist yet are skipped.
+Run as:
+
+    uv run python -m powerlifting_predictor.plots
+"""
+
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.ticker import MaxNLocator
+
+RESULTS_DIR = Path("results")
+PLOTS_DIR = RESULTS_DIR / "plots"
+NN_MODELS = ["nn_normal", "nn_studentt"]
+MODELS = ["last", "lightgbm", *NN_MODELS]  # fixed order = fixed colour per model
+TARGETS = ["squat", "bench", "deadlift", "total"]
+SCENARIOS = ["all_inputs", "no_federation", "no_bodyweight", "only_sex_and_history"]
+INTERVAL_LEVEL = 0.8
+
+# Categorical colours in fixed order (validated reference palette, light mode).
+COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600"]
+TEXT, TEXT_SECONDARY, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
+
+plt.rcParams.update(
+    {
+        "figure.facecolor": SURFACE,
+        "axes.facecolor": SURFACE,
+        "axes.edgecolor": GRID,
+        "axes.labelcolor": TEXT_SECONDARY,
+        "axes.titlecolor": TEXT,
+        "axes.titlesize": 11,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.grid": True,
+        "axes.grid.axis": "y",
+        "axes.axisbelow": True,
+        "grid.color": GRID,
+        "xtick.color": TEXT_SECONDARY,
+        "ytick.color": TEXT_SECONDARY,
+        "legend.frameon": False,
+        "legend.labelcolor": TEXT,
+        "font.size": 9,
+    }
+)
+
+
+def load_results() -> pd.DataFrame:
+    """All evaluation tables in one frame; baselines count as the all_inputs scenario."""
+    frames = []
+    baselines = RESULTS_DIR / "baselines.csv"
+    if baselines.exists():
+        df = pd.read_csv(baselines).rename(columns={"baseline": "model"})
+        frames.append(df.assign(scenario="all_inputs"))
+    for name in NN_MODELS:
+        path = RESULTS_DIR / f"{name}.csv"
+        if path.exists():
+            frames.append(pd.read_csv(path))
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+
+def grouped_bars(ax, groups, series: dict[str, list[float]], colors, fmt, label_size=7):
+    """Bars per group, one colour per series, with a 2px surface gap and value labels."""
+    width = 0.8 / len(series)
+    x = np.arange(len(groups))
+    for i, (name, values) in enumerate(series.items()):
+        bars = ax.bar(
+            x + (i - (len(series) - 1) / 2) * width,
+            values,
+            width,
+            label=name,
+            color=colors[i],
+            edgecolor=SURFACE,
+            linewidth=2,
+        )
+        labels = [fmt(v) if np.isfinite(v) else "" for v in values]
+        ax.bar_label(bars, labels=labels, padding=2, fontsize=label_size, color=TEXT_SECONDARY)
+    ax.set_xticks(x, groups)
+    ax.tick_params(axis="x", length=0)
+
+
+def save(fig, name: str) -> None:
+    PLOTS_DIR.mkdir(parents=True, exist_ok=True)
+    path = PLOTS_DIR / f"{name}.png"
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    print(f"  {path}")
+
+
+def plot_learning_curves() -> None:
+    histories = {
+        name: pd.read_csv(RESULTS_DIR / f"{name}_history.csv")
+        for name in NN_MODELS
+        if (RESULTS_DIR / f"{name}_history.csv").exists()
+    }
+    if not histories:
+        print("  skipped learning_curves (no training history yet)")
+        return
+    fig, ax = plt.subplots(figsize=(7, 4))
+    for name, h in histories.items():
+        color = COLORS[MODELS.index(name)]
+        ax.plot(h["epoch"], h["train_nll"], color=color, lw=2, ls="--", label=f"{name} train")
+        ax.plot(h["epoch"], h["val_nll"], color=color, lw=2, marker="o", ms=4, label=f"{name} val")
+    ax.set(xlabel="epoch", ylabel="negative log-likelihood (lower is better)")
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.set_title("Learning curves", loc="left")
+    ax.legend()
+    save(fig, "learning_curves")
+
+
+def plot_mae(results: pd.DataFrame) -> None:
+    """MAE per target and model on test, for returning and new lifters."""
+    df = results[(results.split == "test") & (results.scenario == "all_inputs")]
+    models = [m for m in MODELS if m in set(df.model)]
+    fig, axes = plt.subplots(2, len(TARGETS), figsize=(13, 7), sharey=False)
+    for row, segment in enumerate(["returning", "new"]):
+        for col, target in enumerate(TARGETS):
+            ax = axes[row, col]
+            part = df[(df.segment == segment) & (df.target == target)].set_index("model")
+            values = [part.mae.get(m, np.nan) for m in models]
+            bars = ax.bar(
+                models,
+                values,
+                width=0.7,
+                color=[COLORS[MODELS.index(m)] for m in models],
+                edgecolor=SURFACE,
+                linewidth=2,
+            )
+            ax.bar_label(bars, fmt="%.1f", padding=2, fontsize=7, color=TEXT_SECONDARY)
+            ax.tick_params(axis="x", length=0, labelrotation=30)
+            ax.set_title(f"{target} — {segment} lifters", loc="left")
+            if col == 0:
+                ax.set_ylabel("MAE (kg)")
+    fig.suptitle("Test MAE by model (lower is better)", x=0.01, ha="left", color=TEXT)
+    fig.tight_layout()
+    save(fig, "mae_by_model")
+
+
+def plot_coverage(results: pd.DataFrame) -> None:
+    """Share of test results inside the 80% interval, per target and scenario."""
+    df = results[(results.split == "test") & (results.segment == "all")].dropna(subset="coverage")
+    models = [m for m in NN_MODELS if m in set(df.model)]
+    if not models:
+        print("  skipped coverage (no neural model results yet)")
+        return
+    fig, axes = plt.subplots(1, len(models), figsize=(8 * len(models), 4.5), squeeze=False)
+    for ax, model in zip(axes[0], models, strict=True):
+        part = df[df.model == model].set_index(["scenario", "target"]).coverage
+        series = {s: [part.get((s, t), np.nan) for t in TARGETS] for s in SCENARIOS}
+        grouped_bars(ax, TARGETS, series, COLORS, lambda v: f"{v:.0%}", label_size=6)
+        ax.axhline(INTERVAL_LEVEL, color=TEXT, lw=1, ls="--")
+        ax.text(len(TARGETS) - 0.5, INTERVAL_LEVEL, " target 80%", va="bottom", color=TEXT)
+        ax.set(ylim=(0, 1.05), ylabel="share inside 80% interval")
+        ax.set_title(model, loc="left")
+    axes[0, 0].legend(loc="lower left", bbox_to_anchor=(0, 1.08), ncol=len(SCENARIOS))
+    fig.tight_layout()
+    save(fig, "interval_coverage")
+
+
+def plot_hidden_inputs(results: pd.DataFrame) -> None:
+    """How MAE grows when inputs are unknown, per target (test, all lifters)."""
+    df = results[(results.split == "test") & (results.segment == "all")]
+    models = [m for m in NN_MODELS if m in set(df.model)]
+    if not models:
+        print("  skipped hidden_inputs (no neural model results yet)")
+        return
+    fig, axes = plt.subplots(1, len(TARGETS), figsize=(14, 3.8))
+    for ax, target in zip(axes, TARGETS, strict=True):
+        part = df[df.target == target].set_index(["model", "scenario"]).mae
+        series = {m: [part.get((m, s), np.nan) for s in SCENARIOS] for m in models}
+        colors = [COLORS[MODELS.index(m)] for m in models]
+        labels = [
+            s.replace("only_sex_and_history", "sex+history").replace("_", " ") for s in SCENARIOS
+        ]
+        grouped_bars(ax, labels, series, colors, lambda v: f"{v:.1f}")
+        ax.tick_params(axis="x", labelrotation=30)
+        ax.set_title(target, loc="left")
+    axes[0].set_ylabel("MAE (kg)")
+    fig.suptitle("Test MAE with inputs hidden", x=0.01, ha="left", color=TEXT)
+    fig.tight_layout()
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="upper right", ncol=len(models))
+    save(fig, "hidden_inputs")
+
+
+def main() -> None:
+    print(f"Writing plots to {PLOTS_DIR} ...", flush=True)
+    plot_learning_curves()
+    results = load_results()
+    if results.empty:
+        print("  skipped result plots (no results CSVs yet)")
+        return
+    plot_mae(results)
+    plot_coverage(results)
+    plot_hidden_inputs(results)
+
+
+if __name__ == "__main__":
+    main()

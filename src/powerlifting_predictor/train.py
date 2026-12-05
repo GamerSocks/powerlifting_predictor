@@ -2,7 +2,8 @@
 
 Trains on "train" rows with random input hiding, early-stops on validation NLL, then
 reports MAE, RMSE and 80% interval coverage per target on val and test, with all inputs
-given and with typical inputs hidden. Run as:
+given and with typical inputs hidden. Writes results/nn_<dist>.csv and the per-epoch
+results/nn_<dist>_history.csv. Run as:
 
     uv run python -m powerlifting_predictor.train --dist studentt
 """
@@ -144,10 +145,12 @@ def main() -> None:
     optimizer = torch.optim.AdamW(param_groups(model, args.weight_decay), lr=args.lr)
 
     best_nll, best_state, stale = float("inf"), None, 0
+    history = []
     for epoch in range(1, args.epochs + 1):
         train_nll = train_epoch(model, optimizer, train, args, device, f"Epoch {epoch}")
         val_nll, _ = evaluate(model, splits["val"][1], device)
         print(f"Epoch {epoch}: train NLL {train_nll:.3f}, val NLL {val_nll:.3f}", flush=True)
+        history.append({"epoch": epoch, "train_nll": train_nll, "val_nll": val_nll})
         if val_nll < best_nll:
             best_nll, stale = val_nll, 0
             best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
@@ -157,6 +160,8 @@ def main() -> None:
                 print(f"No improvement for {args.patience} epochs, stopping.", flush=True)
                 break
     model.load_state_dict(best_state)
+    RESULTS_DIR.mkdir(exist_ok=True)
+    pd.DataFrame(history).to_csv(RESULTS_DIR / f"{name}_history.csv", index=False)
 
     CHECKPOINT_DIR.mkdir(exist_ok=True)
     checkpoint = CHECKPOINT_DIR / f"{name}.pt"
@@ -165,7 +170,6 @@ def main() -> None:
 
     table = results_table(model, name, splits, device)
     print(table[table.scenario == "all_inputs"].to_string(index=False, float_format="%.2f"))
-    RESULTS_DIR.mkdir(exist_ok=True)
     table.to_csv(RESULTS_DIR / f"{name}.csv", index=False, float_format="%.3f")
     print(f"Results written to {RESULTS_DIR / f'{name}.csv'}")
 
