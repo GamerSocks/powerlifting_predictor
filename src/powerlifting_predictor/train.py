@@ -1,6 +1,7 @@
 """Train the neural lift model and evaluate it like the baselines.
 
-Trains on "train" rows with random input hiding, early-stops on validation NLL, then
+Trains on "train" rows with random input hiding, halves the learning rate when validation
+NLL stops improving, early-stops on validation NLL, then
 reports MAE, RMSE and 80% interval coverage per target on val and test, with all inputs
 given and with typical inputs hidden. Writes results/nn_<dist>.csv and the per-epoch
 results/nn_<dist>_history.csv. Run as:
@@ -109,7 +110,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Train and evaluate the neural lift model.")
     parser.add_argument("--dist", choices=DISTRIBUTIONS, default="studentt")
     parser.add_argument("--epochs", type=int, default=30)
-    parser.add_argument("--patience", type=int, default=3, help="epochs without val improvement")
+    parser.add_argument("--patience", type=int, default=4, help="epochs without val improvement")
+    parser.add_argument(
+        "--lr-patience", type=int, default=1, help="epochs without improvement before halving lr"
+    )
     parser.add_argument("--batch-size", type=int, default=4096)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--weight-decay", type=float, default=0.01)
@@ -144,14 +148,22 @@ def main() -> None:
     )
     model = LiftModel(**model_kwargs).to(device)
     optimizer = torch.optim.AdamW(param_groups(model, args.weight_decay), lr=args.lr)
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        optimizer, factor=0.5, patience=args.lr_patience
+    )
 
     best_nll, best_state, stale = float("inf"), None, 0
     history = []
     for epoch in range(1, args.epochs + 1):
         train_nll = train_epoch(model, optimizer, train, args, device, f"Epoch {epoch}")
         val_nll, _ = evaluate(model, splits["val"][1], device)
-        print(f"Epoch {epoch}: train NLL {train_nll:.3f}, val NLL {val_nll:.3f}", flush=True)
-        history.append({"epoch": epoch, "train_nll": train_nll, "val_nll": val_nll})
+        lr = optimizer.param_groups[0]["lr"]  # the rate used during this epoch
+        scheduler.step(val_nll)
+        print(
+            f"Epoch {epoch}: train NLL {train_nll:.3f}, val NLL {val_nll:.3f}, lr {lr:.1e}",
+            flush=True,
+        )
+        history.append({"epoch": epoch, "lr": lr, "train_nll": train_nll, "val_nll": val_nll})
         if val_nll < best_nll:
             best_nll, stale = val_nll, 0
             best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
