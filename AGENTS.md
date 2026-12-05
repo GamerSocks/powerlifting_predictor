@@ -64,15 +64,21 @@ uv run python -m powerlifting_predictor.baselines  # fit and evaluate baselines 
   - Every lifter's first meet is also a new-lifter example; about half the lifters have only one meet.
 - **Baselines first:** "last total", "last total plus average progression", and LightGBM. The neural model has to beat them.
 
-## Baseline results (test split, MAE in kg; total only, from before lift targets were added — refresh from `results/baselines.csv`)
+## Baseline results (test split, MAE in kg; full table in `results/baselines.csv`)
 
-| Baseline | All | Returning lifters | New lifters |
-|---|---|---|---|
-| Last total | 47.7 | 30.9 | 86.0 |
-| Last total + average progression | 53.9 | 39.7 | 86.0 |
-| LightGBM | **33.1** | **22.1** | **58.1** |
+| Target | Last result | LightGBM | LightGBM, returning | LightGBM, new |
+|---|---|---|---|---|
+| Squat | 20.3 | 14.7 | 10.4 | 24.7 |
+| Bench | 12.4 | 9.1 | 6.1 | 15.7 |
+| Deadlift | 19.4 | 14.5 | 10.5 | 23.6 |
+| Total (direct) | 47.7 | 33.0 | 21.9 | 58.1 |
+| Total (sum of lift models) | — | **32.8** | **21.6** | **58.0** |
 
-The neural model has to beat LightGBM. Extrapolating the average progression is worse than just repeating the last total, because gains slow down over time. These numbers come from a run capped at 2000 trees; LightGBM used 1997 of them. The cap is now 10000 so early stopping decides.
+- **The neural model has to beat LightGBM.** Summing the three lift predictions is slightly better than predicting the total directly, which supports predicting lifts and summing them.
+- **Lift errors partly cancel:** the sum of the lift errors (about 27 kg for returning lifters) exceeds the total error (21.6 kg), so lift errors aren't fully correlated.
+- **Errors have heavy tails:** RMSE/MAE is about 1.6–1.7, against 1.25 for a normal distribution. Consider a heavy-tailed likelihood (e.g. Student-t) or watch out for name-collision outliers.
+- **Extrapolating the average progression** (total only) is worse than repeating the last result, because gains slow down over time.
+- **Val and test scores agree closely,** so there's no sign of overfitting to the validation set.
 
 ## Data
 
