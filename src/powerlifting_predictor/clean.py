@@ -89,7 +89,7 @@ def clean(raw: pd.DataFrame) -> pd.DataFrame:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description="Clean the raw OpenPowerlifting CSV.")
     parser.add_argument("--input", type=Path, default=RAW_CSV)
     parser.add_argument("--output", type=Path, default=CLEAN_PARQUET)
     args = parser.parse_args()

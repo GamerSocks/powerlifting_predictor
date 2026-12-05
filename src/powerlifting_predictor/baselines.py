@@ -75,7 +75,8 @@ def fit_lightgbm(train: pd.DataFrame, val: pd.DataFrame, target: str) -> lgb.LGB
 
     def show_progress(env: lgb.callback.CallbackEnv) -> None:
         bar.update(1)
-        bar.set_postfix(val_mae=f"{env.evaluation_result_list[0][2]:.1f}", refresh=False)
+        if env.evaluation_result_list:
+            bar.set_postfix(val_mae=f"{env.evaluation_result_list[0][2]:.1f}", refresh=False)
 
     with bar:
         model.fit(
@@ -90,12 +91,13 @@ def fit_lightgbm(train: pd.DataFrame, val: pd.DataFrame, target: str) -> lgb.LGB
 
 
 def predict_lightgbm(model: lgb.LGBMRegressor, df: pd.DataFrame) -> pd.Series:
-    return pd.Series(model.predict(lgbm_inputs(df)), index=df.index)
+    return pd.Series(np.asarray(model.predict(lgbm_inputs(df))), index=df.index)
 
 
 def predict_lightgbm_sum(models: dict[str, lgb.LGBMRegressor], df: pd.DataFrame) -> pd.Series:
     """Total predicted as the sum of the three lift models' predictions."""
-    return sum(predict_lightgbm(models[lift], df) for lift in LIFTS)
+    squat, bench, deadlift = (predict_lightgbm(models[lift], df) for lift in LIFTS)
+    return squat + bench + deadlift
 
 
 def metrics(
@@ -111,7 +113,9 @@ def metrics(
     """
     known = df[target].notna()
     error = pred - df[target]
-    inside = df[target].between(low, high) if low is not None else None
+    inside = None
+    if low is not None and high is not None:
+        inside = df[target].between(low, high)
     segments = {"all": known, "returning": known & (df["n_prev"] > 0)}
     segments["new"] = known & (df["n_prev"] == 0)
     rows = []

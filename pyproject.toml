@@ -48,6 +48,15 @@ torch = [
 
 [dependency-groups]
 dev = [
+    "pandas-stubs>=3.1.2.261202",
+    "pyright>=1.1.400",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+
+# Type checking (also read by Pylance in VS Code).
+[tool.pyright]
+include = ["src", "tests"]
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "standard"

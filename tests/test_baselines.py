@@ -100,7 +100,7 @@ def _lgbm_examples(n: int = 200) -> pd.DataFrame:
             "Date": pd.Timestamp("2020-01-01"),
             "split": ["train"] * (n * 3 // 4) + ["val"] * (n - n * 3 // 4),
             "Sex": pd.Categorical(rng.choice(["M", "F"], n)),
-            "Country": pd.Categorical(rng.choice(["USA", None], n)),
+            "Country": pd.Categorical(rng.choice(np.array(["USA", None], dtype=object), n)),
             "Tested": rng.random(n) < 0.5,
             "BodyweightKg": rng.uniform(50, 120, n),
             "prev_total": np.where(rng.random(n) < 0.3, NAN, rng.uniform(200, 700, n)),

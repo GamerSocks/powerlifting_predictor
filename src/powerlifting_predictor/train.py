@@ -10,6 +10,7 @@ results/nn_<dist>_history.csv. Run as:
 
 import argparse
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import torch
@@ -105,7 +106,7 @@ def results_table(model, name: str, splits: dict, device) -> pd.DataFrame:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description="Train and evaluate the neural lift model.")
     parser.add_argument("--dist", choices=DISTRIBUTIONS, default="studentt")
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--patience", type=int, default=3, help="epochs without val improvement")
@@ -134,7 +135,7 @@ def main() -> None:
         part = df[df["split"] == split]
         splits[split] = (part, pre.transform(part))
 
-    model_kwargs = dict(
+    model_kwargs: dict[str, Any] = dict(
         n_numeric=len(NUMERIC),
         cardinalities=pre.cardinalities,
         target_mean=pre.target_mean,
@@ -159,6 +160,7 @@ def main() -> None:
             if stale >= args.patience:
                 print(f"No improvement for {args.patience} epochs, stopping.", flush=True)
                 break
+    assert best_state is not None, "train for at least one epoch"
     model.load_state_dict(best_state)
     RESULTS_DIR.mkdir(exist_ok=True)
     pd.DataFrame(history).to_csv(RESULTS_DIR / f"{name}_history.csv", index=False)

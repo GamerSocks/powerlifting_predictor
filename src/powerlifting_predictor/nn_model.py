@@ -16,6 +16,9 @@ MIN_SCALE = 1e-3  # keeps the covariance positive definite (in standardised unit
 
 
 class LiftModel(nn.Module):
+    target_mean: torch.Tensor  # registered buffers, declared for type checkers
+    target_std: torch.Tensor
+
     def __init__(
         self,
         n_numeric: int,
@@ -31,10 +34,11 @@ class LiftModel(nn.Module):
         if dist not in DISTRIBUTIONS:
             raise ValueError(f"dist must be one of {DISTRIBUTIONS}, got {dist!r}")
         self.dist = dist
+        dims = [min(16, (size + 1) // 2) for size in cardinalities]
         self.embeddings = nn.ModuleList(
-            nn.Embedding(size, min(16, (size + 1) // 2)) for size in cardinalities
+            nn.Embedding(size, dim) for size, dim in zip(cardinalities, dims, strict=True)
         )
-        width = 2 * n_numeric + sum(e.embedding_dim for e in self.embeddings)
+        width = 2 * n_numeric + sum(dims)
         layers = []
         for _ in range(n_layers):
             layers += [nn.Linear(width, hidden), nn.GELU(), nn.Dropout(dropout)]
@@ -95,7 +99,9 @@ def predict(dist, level: float = 0.8) -> dict[str, torch.Tensor]:
     scale = torch.cat([lifts_scale, total.scale[:, None]], dim=1)
     q = (1 + level) / 2
     if isinstance(dist, MultivariateNormal):
-        z = stats.norm.ppf(q)
+        z = float(stats.norm.ppf(q))
     else:
-        z = stats.t.ppf(q, dist.df.flatten()[0].detach().item())  # df is shared, broadcast per row
+        z = float(
+            stats.t.ppf(q, dist.df.flatten()[0].detach().item())
+        )  # df is shared, broadcast per row
     return {"mean": mean, "low": mean - z * scale, "high": mean + z * scale}

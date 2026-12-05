@@ -24,7 +24,7 @@ def test_output_shapes_and_units(dist):
     d = _model(dist).eval()(*_inputs())
     assert d.loc.shape == (8, 3) and d.scale_tril.shape == (8, 3, 3)
     # An untrained network outputs values near zero, i.e. near the target mean in kg.
-    assert torch.allclose(d.loc.mean(0), MEAN, atol=0.5 * STD.max())
+    assert torch.allclose(d.loc.mean(0), MEAN, atol=0.5 * STD.max().item())
 
 
 def test_rejects_unknown_distribution():

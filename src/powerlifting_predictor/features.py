@@ -7,7 +7,6 @@ are none) and its split. Run as:
     uv run python -m powerlifting_predictor.features
 """
 
-import numpy as np
 import pandas as pd
 
 from powerlifting_predictor.clean import CLEAN_PARQUET
@@ -96,7 +95,7 @@ def build_examples(clean: pd.DataFrame) -> pd.DataFrame:
             "prev_bodyweight": by_lifter["BodyweightKg"].shift(1),
             "prev_dots": by_lifter["Dots"].shift(1),
             "best_prev_dots": best_before("Dots"),
-            "frac_prev_tested": shifted(by_lifter["Tested"].cumsum()) / n_prev.replace(0, np.nan),
+            "frac_prev_tested": shifted(by_lifter["Tested"].cumsum()) / n_prev.where(n_prev > 0),
             "gain_per_year": (prev_total - first_total) / gain_span_years,
             **lift_features,
         }
