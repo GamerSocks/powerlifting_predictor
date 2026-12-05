@@ -3,16 +3,19 @@
 Trains on "train" rows with random input hiding, halves the learning rate when validation
 NLL stops improving, early-stops on validation NLL, then
 reports MAE, RMSE and 80% interval coverage per target on val and test, with all inputs
-given and with typical inputs hidden. Writes results/nn_<dist>.csv and the per-epoch
-results/nn_<dist>_history.csv. Run as:
+given and with typical inputs hidden. With --history-len > 0, a GRU also reads each
+lifter's most recent meets (the "_seq" model). Writes results/<name>.csv and the per-epoch
+results/<name>_history.csv. Run as:
 
-    uv run python -m powerlifting_predictor.train --dist studentt
+    uv run python -m powerlifting_predictor.train --dist studentt [--history-len 16]
 """
 
 import argparse
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import torch
 from tqdm import tqdm
@@ -28,6 +31,7 @@ from powerlifting_predictor.nn_data import (
     random_hide,
 )
 from powerlifting_predictor.nn_model import DISTRIBUTIONS, LiftModel, nll, predict
+from powerlifting_predictor.sequences import STEP_FEATURES, MeetHistory
 
 CHECKPOINT_DIR = Path("checkpoints")
 RESULTS_DIR = Path("results")
@@ -53,52 +57,66 @@ def param_groups(model: torch.nn.Module, weight_decay: float) -> list[dict]:
     ]
 
 
-def batches(n: int, batch_size: int, shuffle: bool):
-    order = torch.randperm(n) if shuffle else torch.arange(n)
-    return [order[i : i + batch_size] for i in range(0, n, batch_size)]
+def batches(idx: torch.Tensor, batch_size: int, shuffle: bool) -> list[torch.Tensor]:
+    """Split row indices into batches, optionally shuffled."""
+    if shuffle:
+        idx = idx[torch.randperm(len(idx))]
+    return list(idx.split(batch_size))
 
 
-def train_epoch(model, optimizer, data: Tensors, args, device, desc: str) -> float:
+def run_model(model, data: Tensors, idx, history: MeetHistory | None, args, device, hide):
+    """Forward pass for rows idx (positions in the full frame); hide(batch) hides inputs."""
+    batch = hide(data.subset(idx).to(device))
+    seq = lengths = None
+    if history is not None:
+        seq, lengths = history.batch(idx, args.history_len)
+        seq, lengths = seq.to(device), lengths.to(device)
+    return model(batch.num, batch.missing, batch.cat, seq, lengths), batch
+
+
+def train_epoch(model, optimizer, data, idx, history, args, device, desc: str) -> float:
     model.train()
     total_loss = 0.0
-    bar = tqdm(batches(len(data), args.batch_size, shuffle=True), desc=desc, unit="batch")
-    for idx in bar:
-        batch = random_hide(data.subset(idx).to(device), args.hide_prob)
-        loss = nll(model(batch.num, batch.missing, batch.cat), batch.lifts, batch.total)
+    hide = partial(random_hide, prob=args.hide_prob)
+    bar = tqdm(batches(idx, args.batch_size, shuffle=True), desc=desc, unit="batch")
+    for batch_idx in bar:
+        dist, batch = run_model(model, data, batch_idx, history, args, device, hide)
+        loss = nll(dist, batch.lifts, batch.total)
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
-        total_loss += loss.item() * len(idx)
+        total_loss += loss.item() * len(batch_idx)
         bar.set_postfix(nll=f"{loss.item():.3f}", refresh=False)
-    return total_loss / len(data)
+    return total_loss / len(idx)
 
 
 @torch.no_grad()
-def evaluate(model, data: Tensors, device) -> tuple[float, dict[str, torch.Tensor]]:
+def evaluate(model, data, idx, history, args, device, groups=()):
     """Mean NLL and predictions (mean, low, high; columns squat, bench, deadlift, total)."""
     model.eval()
     loss, parts = 0.0, []
-    for idx in batches(len(data), EVAL_BATCH_SIZE, shuffle=False):
-        batch = data.subset(idx).to(device)
-        dist = model(batch.num, batch.missing, batch.cat)
-        loss += nll(dist, batch.lifts, batch.total).item() * len(idx)
+    hide = partial(hide_groups, groups=list(groups))
+    for batch_idx in batches(idx, EVAL_BATCH_SIZE, shuffle=False):
+        dist, batch = run_model(model, data, batch_idx, history, args, device, hide)
+        loss += nll(dist, batch.lifts, batch.total).item() * len(batch_idx)
         parts.append({k: v.cpu() for k, v in predict(dist, INTERVAL_LEVEL).items()})
     preds = {k: torch.cat([p[k] for p in parts]) for k in parts[0]}
-    return loss / len(data), preds
+    return loss / len(idx), preds
 
 
-def results_table(model, name: str, splits: dict, device) -> pd.DataFrame:
+def results_table(model, name: str, df, data, splits: dict, history, args, device):
     tables = []
     for scenario, groups in tqdm(SCENARIOS.items(), desc="Evaluating", unit="scenario"):
-        for split, (df, data) in splits.items():
-            split_nll, preds = evaluate(model, hide_groups(data, groups), device)
+        for split, idx in splits.items():
+            split_nll, preds = evaluate(model, data, idx, history, args, device, groups)
             print(f"  {scenario:>22} {split:>4}  NLL {split_nll:.3f}", flush=True)
+            part = df.iloc[idx.numpy()]
             for col, target in enumerate(PREDICTED):
                 pred, low, high = (
-                    pd.Series(preds[k][:, col].numpy(), index=df.index)
+                    pd.Series(preds[k][:, col].numpy(), index=part.index)
                     for k in ("mean", "low", "high")
                 )
-                table = metrics(df, pred, target, low, high)
+                table = metrics(part, pred, target, low, high)
                 tables.append(
                     table.assign(target=TARGETS[target], model=name, scenario=scenario, split=split)
                 )
@@ -120,24 +138,32 @@ def main() -> None:
     parser.add_argument("--hide-prob", type=float, default=0.15)
     parser.add_argument("--train-rows", type=int, help="subsample training rows (quick trials)")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--history-len", type=int, default=0, help="recent meets read by a GRU (0 = no GRU)"
+    )
     args = parser.parse_args()
 
     torch.manual_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    name = f"nn_{args.dist}"
+    name = f"nn_{args.dist}" + ("_seq" if args.history_len else "")
     print(f"Device: {device}. Reading {EXAMPLES_PARQUET} ...", flush=True)
     df = pd.read_parquet(EXAMPLES_PARQUET)
-    train_df = df[df["split"] == "train"]
+    # Rows are addressed by position in the full frame: histories cross split boundaries.
+    idx = {s: torch.as_tensor(np.flatnonzero(df["split"] == s)) for s in ["train", "val", "test"]}
     if args.train_rows:
-        train_df = train_df.sample(n=args.train_rows, random_state=args.seed)
+        generator = torch.Generator().manual_seed(args.seed)
+        idx["train"] = idx["train"][torch.randperm(len(idx["train"]), generator=generator)]
+        idx["train"] = idx["train"][: args.train_rows]
+    train_df = df.iloc[idx["train"].numpy()]
 
     print("Preparing tensors ...", flush=True)
     pre = Preprocessor().fit(train_df)
-    train = pre.transform(train_df)
-    splits = {}
-    for split in ["val", "test"]:
-        part = df[df["split"] == split]
-        splits[split] = (part, pre.transform(part))
+    data = pre.transform(df)
+    history = None
+    if args.history_len:
+        history = MeetHistory().fit(train_df)
+        history.prepare(df)
+    splits = {s: idx[s] for s in ["val", "test"]}
 
     model_kwargs: dict[str, Any] = dict(
         n_numeric=len(NUMERIC),
@@ -145,6 +171,7 @@ def main() -> None:
         target_mean=pre.target_mean,
         target_std=pre.target_std,
         dist=args.dist,
+        n_step_features=len(STEP_FEATURES) if args.history_len else 0,
     )
     model = LiftModel(**model_kwargs).to(device)
     optimizer = torch.optim.AdamW(param_groups(model, args.weight_decay), lr=args.lr)
@@ -153,17 +180,19 @@ def main() -> None:
     )
 
     best_nll, best_state, stale = float("inf"), None, 0
-    history = []
+    epoch_log = []
     for epoch in range(1, args.epochs + 1):
-        train_nll = train_epoch(model, optimizer, train, args, device, f"Epoch {epoch}")
-        val_nll, _ = evaluate(model, splits["val"][1], device)
+        train_nll = train_epoch(
+            model, optimizer, data, idx["train"], history, args, device, f"Epoch {epoch}"
+        )
+        val_nll, _ = evaluate(model, data, splits["val"], history, args, device)
         lr = optimizer.param_groups[0]["lr"]  # the rate used during this epoch
         scheduler.step(val_nll)
         print(
             f"Epoch {epoch}: train NLL {train_nll:.3f}, val NLL {val_nll:.3f}, lr {lr:.1e}",
             flush=True,
         )
-        history.append({"epoch": epoch, "lr": lr, "train_nll": train_nll, "val_nll": val_nll})
+        epoch_log.append({"epoch": epoch, "lr": lr, "train_nll": train_nll, "val_nll": val_nll})
         if val_nll < best_nll:
             best_nll, stale = val_nll, 0
             best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
@@ -175,14 +204,23 @@ def main() -> None:
     assert best_state is not None, "train for at least one epoch"
     model.load_state_dict(best_state)
     RESULTS_DIR.mkdir(exist_ok=True)
-    pd.DataFrame(history).to_csv(RESULTS_DIR / f"{name}_history.csv", index=False)
+    pd.DataFrame(epoch_log).to_csv(RESULTS_DIR / f"{name}_history.csv", index=False)
 
     CHECKPOINT_DIR.mkdir(exist_ok=True)
     checkpoint = CHECKPOINT_DIR / f"{name}.pt"
-    torch.save({"state": best_state, "kwargs": model_kwargs, "preprocessor": pre}, checkpoint)
+    torch.save(
+        {
+            "state": best_state,
+            "kwargs": model_kwargs,
+            "preprocessor": pre,
+            "history": history,  # stats only; call prepare(df) after loading
+            "history_len": args.history_len,
+        },
+        checkpoint,
+    )
     print(f"Best val NLL {best_nll:.3f}; model saved to {checkpoint}", flush=True)
 
-    table = results_table(model, name, splits, device)
+    table = results_table(model, name, df, data, splits, history, args, device)
     print(table[table.scenario == "all_inputs"].to_string(index=False, float_format="%.2f"))
     table.to_csv(RESULTS_DIR / f"{name}.csv", index=False, float_format="%.3f")
     print(f"Results written to {RESULTS_DIR / f'{name}.csv'}")

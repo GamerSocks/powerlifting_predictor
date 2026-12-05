@@ -85,3 +85,25 @@ def test_weight_decay_skips_biases_and_df():
     assert any(p is model.embeddings[0].weight for p in decayed["params"])
     assert all(p.ndim == 1 or p.ndim == 0 for p in plain["params"])
     assert len(decayed["params"]) + len(plain["params"]) == len(list(model.parameters()))
+
+
+def test_sequence_model_ignores_padding_and_empty_history():
+    torch.manual_seed(0)
+    model = LiftModel(4, [3, 5], MEAN, STD, n_step_features=6, history_dim=8).eval()
+    num, missing, cat = _inputs(3)
+    seq = torch.randn(3, 5, 6)
+    lengths = torch.tensor([2, 0, 5])
+    base = model(num, missing, cat, seq, lengths).loc
+    padded = seq.clone()
+    padded[0, 2:] = 99.0  # beyond length: must be ignored
+    padded[1] = 99.0  # no history: must be ignored
+    assert torch.allclose(model(num, missing, cat, padded, lengths).loc, base)
+    changed = seq.clone()
+    changed[0, 1] += 1.0  # within length: must matter
+    assert not torch.allclose(model(num, missing, cat, changed, lengths).loc[0], base[0])
+
+
+def test_sequence_model_requires_sequence():
+    model = LiftModel(4, [3, 5], MEAN, STD, n_step_features=6)
+    with pytest.raises(AssertionError):
+        model(*_inputs())

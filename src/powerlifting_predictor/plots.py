@@ -15,7 +15,7 @@ from matplotlib.ticker import MaxNLocator
 
 RESULTS_DIR = Path("results")
 PLOTS_DIR = RESULTS_DIR / "plots"
-NN_MODELS = ["nn_normal", "nn_studentt"]
+NN_MODELS = ["nn_normal", "nn_studentt", "nn_studentt_seq"]
 # Fixed order = fixed colour per model. lightgbm_sum (total only) = sum of the lift models.
 MODELS = ["last", "lightgbm", "lightgbm_sum", *NN_MODELS]
 TARGETS = ["squat", "bench", "deadlift", "total"]
@@ -23,7 +23,7 @@ SCENARIOS = ["all_inputs", "no_federation", "no_bodyweight", "only_sex_and_histo
 INTERVAL_LEVEL = 0.8
 
 # Categorical colours in fixed order (validated reference palette, light mode).
-COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"]
+COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]
 TEXT, TEXT_SECONDARY, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
 
 plt.rcParams.update(

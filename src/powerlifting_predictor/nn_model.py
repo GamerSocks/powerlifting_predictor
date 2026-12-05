@@ -2,7 +2,8 @@
 
 The network outputs, per example, the means of the three lifts and a 3x3 covariance (via
 its Cholesky factor), as a multivariate normal or Student-t. The total is the sum of the
-lifts, so its distribution follows from the same parameters.
+lifts, so its distribution follows from the same parameters. Optionally, a GRU encodes the
+lifter's recent meets (see sequences.py) and its summary joins the MLP input.
 """
 
 import torch
@@ -29,6 +30,8 @@ class LiftModel(nn.Module):
         hidden: int = 256,
         n_layers: int = 3,
         dropout: float = 0.1,
+        n_step_features: int = 0,
+        history_dim: int = 64,
     ):
         super().__init__()
         if dist not in DISTRIBUTIONS:
@@ -39,6 +42,10 @@ class LiftModel(nn.Module):
             nn.Embedding(size, dim) for size, dim in zip(cardinalities, dims, strict=True)
         )
         width = 2 * n_numeric + sum(dims)
+        self.history = None
+        if n_step_features:  # sequence version: GRU over the lifter's recent meets
+            self.history = nn.GRU(n_step_features, history_dim, batch_first=True)
+            width += history_dim
         layers = []
         for _ in range(n_layers):
             layers += [nn.Linear(width, hidden), nn.GELU(), nn.Dropout(dropout)]
@@ -54,9 +61,29 @@ class LiftModel(nn.Module):
         """Student-t degrees of freedom, kept above 2 so the variance exists."""
         return 2 + nn.functional.softplus(self.raw_df)
 
-    def forward(self, num: torch.Tensor, missing: torch.Tensor, cat: torch.Tensor):
+    def encode_history(self, seq: torch.Tensor, lengths: torch.Tensor) -> torch.Tensor:
+        """Last GRU state per row; zeros for rows without history (length 0)."""
+        assert self.history is not None
+        packed = nn.utils.rnn.pack_padded_sequence(
+            seq, lengths.clamp(min=1).cpu(), batch_first=True, enforce_sorted=False
+        )
+        _, last = self.history(packed)
+        return last[0] * (lengths > 0).unsqueeze(1).to(last.dtype)
+
+    def forward(
+        self,
+        num: torch.Tensor,
+        missing: torch.Tensor,
+        cat: torch.Tensor,
+        seq: torch.Tensor | None = None,
+        lengths: torch.Tensor | None = None,
+    ):
         embedded = [emb(cat[:, i]) for i, emb in enumerate(self.embeddings)]
-        out = self.head(self.body(torch.cat([num, missing, *embedded], dim=1)))
+        inputs = [num, missing, *embedded]
+        if self.history is not None:
+            assert seq is not None and lengths is not None, "sequence model needs seq and lengths"
+            inputs.append(self.encode_history(seq, lengths))
+        out = self.head(self.body(torch.cat(inputs, dim=1)))
 
         # The network works in standardised units; convert to kg here.
         loc = self.target_mean + self.target_std * out[:, :3]
