@@ -2,7 +2,8 @@
 
 All baselines are fit on the "train" rows of data/processed/examples.parquet and evaluated on
 "val" and "test" per target (MAE and RMSE in kg, overall and for returning and new lifters).
-The results table is printed and saved to results/baselines.csv.
+The results table is printed and saved to results/baselines.csv; per-row LightGBM
+predictions for val and test go to data/predictions/lightgbm.parquet (for ensemble.py).
 """
 
 from pathlib import Path
@@ -14,6 +15,8 @@ from tqdm import tqdm
 
 EXAMPLES_PATH = Path("data/processed/examples.parquet")
 RESULTS_CSV = Path("results/baselines.csv")
+# Per-row LightGBM predictions for val and test, used by ensemble.py (gitignored).
+PREDICTIONS_PARQUET = Path("data/predictions/lightgbm.parquet")
 TARGETS = {
     "TotalKg": "total",
     "Best3SquatKg": "squat",
@@ -166,6 +169,15 @@ def main() -> None:
     RESULTS_CSV.parent.mkdir(parents=True, exist_ok=True)
     table.to_csv(RESULTS_CSV, index=False, float_format="%.2f")
     print(f"written to {RESULTS_CSV}")
+
+    # Row labels of examples.parquet are positions, so ensemble.py can align predictions.
+    held_out = df[df["split"].isin(["val", "test"])]
+    preds = pd.DataFrame(
+        {name: predict_lightgbm(models[t], held_out) for t, name in TARGETS.items()}
+    )
+    PREDICTIONS_PARQUET.parent.mkdir(parents=True, exist_ok=True)
+    preds.to_parquet(PREDICTIONS_PARQUET)
+    print(f"per-row predictions written to {PREDICTIONS_PARQUET}")
 
 
 if __name__ == "__main__":

@@ -18,13 +18,14 @@ RESULTS_DIR = Path("results")
 PLOTS_DIR = RESULTS_DIR / "plots"
 NN_MODELS = ["nn_normal", "nn_studentt", "nn_studentt_seq", "nn_studentt_seq_big"]
 # Fixed order = fixed colour per model. lightgbm_sum (total only) = sum of the lift models.
-MODELS = ["last", "lightgbm", "lightgbm_sum", *NN_MODELS]
+ENSEMBLES = ["ensemble_nn_studentt_seq"]  # all_inputs only, so not in the scenario plots
+MODELS = ["last", "lightgbm", "lightgbm_sum", *NN_MODELS, *ENSEMBLES]
 TARGETS = ["squat", "bench", "deadlift", "total"]
 SCENARIOS = ["all_inputs", "no_federation", "no_bodyweight", "only_sex_and_history"]
 INTERVAL_LEVEL = 0.8
 
 # Categorical colours in fixed order (validated reference palette, light mode).
-COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"]
+COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 TEXT, TEXT_SECONDARY, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
 
 plt.rcParams.update(
@@ -57,7 +58,7 @@ def load_results() -> pd.DataFrame:
     if baselines.exists():
         df = pd.read_csv(baselines).rename(columns={"baseline": "model"})
         frames.append(df.assign(scenario="all_inputs"))
-    for name in NN_MODELS:
+    for name in [*NN_MODELS, *ENSEMBLES]:
         path = RESULTS_DIR / f"{name}.csv"
         if path.exists():
             frames.append(pd.read_csv(path))
