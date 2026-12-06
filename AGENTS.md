@@ -6,7 +6,7 @@ This file provides guidance to agents when working with code in this repository.
 
 Predict a lifter's future powerlifting total from OpenPowerlifting data (see README.md). MIT licensed.
 
-**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented and trained. The sequence model (GRU over past meets) is trained and is the best model so far (`nn_studentt_seq`). Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
+**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented and trained. The sequence model (GRU over past meets) is trained and is the best model so far (`nn_studentt_seq`). Open next steps (not yet chosen): more input information (attempts, single-lift meets), ensembling with LightGBM, or an inference/prediction command. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
 
 - `clean.py`: raw CSV → `data/processed/sbd_clean.parquet` (one row per lifter per meet, sorted by `Name`, `Date`).
 - `splits.py`: `assign_split(df)` labels each row (a prediction target) as `train`, `val` or `test`.
