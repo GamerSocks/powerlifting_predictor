@@ -281,7 +281,10 @@ function showPage() {
 
 const now = new Date();
 $("date").value = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-addEventListener("hashchange", showPage);
+addEventListener("hashchange", () => {
+  showPage();
+  scrollTo(0, 0);
+});
 showPage();
 api("api/info").then((info) => {
   $("data-until").textContent = info.data_until;

@@ -15,4 +15,4 @@ uv run python -m powerlifting_predictor.refresh   # weekly: get the newest meets
 This project uses data from the OpenPowerlifting project, https://www.openpowerlifting.org.
 You may download a copy of the data at https://gitlab.com/openpowerlifting/opl-data.
 
-Thank you to everyone who contributes to it. This project would not exist without you.
+Thank you to everyone who contributes to it.

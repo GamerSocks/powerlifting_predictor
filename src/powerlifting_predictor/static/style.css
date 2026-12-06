@@ -46,6 +46,7 @@ a, .link { color: inherit; text-decoration: underline; text-underline-offset: .1
 #error { color: #a3121f; }
 #error:empty { display: none; }
 #output > * + h2, #output > * + h3 { margin-top: 2rem; }
+#limits { margin-top: 1.25rem; font-size: .88rem; }
 h3 { margin: 0 0 .25rem; color: var(--soft); font-size: .88rem; font-weight: 400; }
 #output .weight { font-size: 2.4rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -62,11 +63,8 @@ th:first-child, td:first-child { padding-left: 0; text-align: left; }
 #about { padding-top: 2rem; padding-bottom: 3rem; }
 #about p { max-width: 42rem; }
 #about * + h2 { margin-top: 1.5rem; }
-#accuracy { display: flex; gap: 2.5rem; margin: .75rem 0 2rem; }
-#accuracy div { display: flex; flex-direction: column-reverse; padding-left: .8rem; border-left: 4px solid var(--plate); }
-#accuracy dt { color: var(--soft); font-size: .88rem; }
-#accuracy dd { margin: 0; font-size: 2.4rem; font-weight: 700; line-height: 1.15; }
-
+#accuracy { max-width: 42rem; }
+#accuracy th, #accuracy td:first-child { white-space: normal; }
 #about p + p { margin-top: .75rem; }
 
 footer { margin-top: auto; padding: 1rem 0 1.25rem; border-top: 1px solid var(--line); color: var(--soft); font-size: .88rem; }

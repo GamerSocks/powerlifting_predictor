@@ -56,16 +56,18 @@
     <div id="result">
       <p id="error" role="alert"></p>
       <div id="output" aria-live="polite"></div>
+      <p id="limits"><a href="#about">Accuracy and limitations</a></p>
     </div>
   </main>
 
   <main id="about" class="width" hidden>
-    <h2>An estimate, not a promise</h2>
-    <p>On average, the predicted total is off by:</p>
-    <dl id="accuracy">
-      <div><dt>with past meets</dt><dd>21 kg</dd></div>
-      <div><dt>at a first meet</dt><dd>56 kg</dd></div>
-    </dl>
+    <h2>Accuracy</h2>
+    <table id="accuracy">
+      <tr><th scope="col">Average error of the total</th><th scope="col">Before the meet</th><th scope="col">After squat</th><th scope="col">After bench</th></tr>
+      <tr><td>Lifters with past meets</td><td>21 kg</td><td>11 kg</td><td>8 kg</td></tr>
+      <tr><td>First meet</td><td>56 kg</td><td>19 kg</td><td>14 kg</td></tr>
+    </table>
+    <p class="hint">Mean absolute error on meets not used for training.</p>
     <h2>What it does</h2>
     <p>It predicts a lifter's squat, bench, deadlift and total at a full-power meet from their past
       meets. “Predict meet” is for a future meet. “Live meet” updates the prediction after every
@@ -73,13 +75,12 @@
     <h2>How to read it</h2>
     <p>The result should land inside the 80% range about 8 times out of 10, and inside the 50% range
       about every second time.</p>
-    <h2>What it can't know</h2>
+    <h2>Limitations</h2>
     <p>The model sees only meet results, not training, injuries or weight cuts. It tends to
       underestimate exceptional lifters. The chance to make an attempt is learned from weights
       lifters really chose, so it is too optimistic for unusually heavy ones.</p>
     <h2>Data</h2>
-    <p>Every prediction here rests on OpenPowerlifting, where volunteers collect meet results from
-      around the world and give them to the public domain. The data includes meets up to
+    <p>The meet results come from OpenPowerlifting and are in the public domain. They include meets up to
       <span id="data-until">–</span>. This site is not affiliated with OpenPowerlifting.</p>
     <p>If your latest meet is missing, choose “Download CSV” on your lifter page there and upload
       the file here. It is used for your prediction and not stored.</p>
@@ -91,7 +92,7 @@
         <a href="https://www.openpowerlifting.org">https://www.openpowerlifting.org</a>.
         You may download a copy of the data at
         <a href="https://gitlab.com/openpowerlifting/opl-data">https://gitlab.com/openpowerlifting/opl-data</a>.</p>
-      <p>Thank you to everyone who contributes to it. This site would not exist without you.</p>
+      <p>Thank you to everyone who contributes to it.</p>
       <p><a href="https://github.com/GamerSocks/powerlifting_predictor">Source code on GitHub</a></p>
     </div>
   </footer>
