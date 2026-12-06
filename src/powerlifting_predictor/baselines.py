@@ -3,7 +3,8 @@
 All baselines are fit on the "train" rows of data/processed/examples.parquet and evaluated on
 "val" and "test" per target (MAE and RMSE in kg, overall and for returning and new lifters).
 The results table is printed and saved to results/baselines.csv; per-row LightGBM
-predictions for val and test go to data/predictions/lightgbm.parquet (for ensemble.py).
+predictions for val and test go to data/predictions/lightgbm.parquet (for ensemble.py), and
+the trained models to checkpoints/lightgbm_<target>.txt.
 """
 
 from pathlib import Path
@@ -17,6 +18,7 @@ EXAMPLES_PATH = Path("data/processed/examples.parquet")
 RESULTS_CSV = Path("results/baselines.csv")
 # Per-row LightGBM predictions for val and test, used by ensemble.py (gitignored).
 PREDICTIONS_PARQUET = Path("data/predictions/lightgbm.parquet")
+MODELS_DIR = Path("checkpoints")  # trained LightGBM models, lightgbm_<target>.txt (gitignored)
 TARGETS = {
     "TotalKg": "total",
     "Best3SquatKg": "squat",
@@ -147,6 +149,10 @@ def main() -> None:
     for target in TARGETS:
         models[target] = fit_lightgbm(train, val, target)
         print(f"LightGBM {TARGETS[target]} best iteration: {models[target].best_iteration_}")
+    MODELS_DIR.mkdir(exist_ok=True)
+    for target, model in models.items():
+        model.booster_.save_model(MODELS_DIR / f"lightgbm_{TARGETS[target]}.txt")
+    print(f"LightGBM models saved to {MODELS_DIR}/lightgbm_<target>.txt", flush=True)
 
     held_out = df[df["split"].isin(["val", "test"])]
     lgb_preds = predict_all(models, held_out)
