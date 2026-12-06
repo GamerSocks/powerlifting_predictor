@@ -97,10 +97,11 @@ def predict_lightgbm(model: lgb.LGBMRegressor, df: pd.DataFrame) -> pd.Series:
     return pd.Series(np.asarray(model.predict(lgbm_inputs(df))), index=df.index)
 
 
-def predict_lightgbm_sum(models: dict[str, lgb.LGBMRegressor], df: pd.DataFrame) -> pd.Series:
-    """Total predicted as the sum of the three lift models' predictions."""
-    squat, bench, deadlift = (predict_lightgbm(models[lift], df) for lift in LIFTS)
-    return squat + bench + deadlift
+def predict_all(models: dict[str, lgb.LGBMRegressor], df: pd.DataFrame) -> pd.DataFrame:
+    """Predictions of every model (one column per target). Each model predicts once, since
+    predicting with thousands of trees is slow."""
+    bar = tqdm(models.items(), desc="LightGBM predictions", unit="model")
+    return pd.DataFrame({target: predict_lightgbm(model, df) for target, model in bar})
 
 
 def metrics(
@@ -147,6 +148,8 @@ def main() -> None:
         models[target] = fit_lightgbm(train, val, target)
         print(f"LightGBM {TARGETS[target]} best iteration: {models[target].best_iteration_}")
 
+    held_out = df[df["split"].isin(["val", "test"])]
+    lgb_preds = predict_all(models, held_out)
     print("Evaluating ...", flush=True)
     tables = []
     for target in TARGETS:
@@ -156,9 +159,9 @@ def main() -> None:
             preds = {"last": predict_last(part, target, fallback)}
             if target == "TotalKg":
                 preds["last_plus_progression"] = predict_last_plus_progression(part, fallback)
-            preds["lightgbm"] = predict_lightgbm(models[target], part)
-            if target == "TotalKg":
-                preds["lightgbm_sum"] = predict_lightgbm_sum(models, part)
+            preds["lightgbm"] = lgb_preds.loc[part.index, target]
+            if target == "TotalKg":  # total as the sum of the three lift models
+                preds["lightgbm_sum"] = lgb_preds.loc[part.index, LIFTS].sum(axis=1)
             for baseline, pred in preds.items():
                 table = metrics(part, pred, target)
                 tables.append(table.assign(target=TARGETS[target], baseline=baseline, split=split))
@@ -171,12 +174,8 @@ def main() -> None:
     print(f"written to {RESULTS_CSV}")
 
     # Row labels of examples.parquet are positions, so ensemble.py can align predictions.
-    held_out = df[df["split"].isin(["val", "test"])]
-    preds = pd.DataFrame(
-        {name: predict_lightgbm(models[t], held_out) for t, name in TARGETS.items()}
-    )
     PREDICTIONS_PARQUET.parent.mkdir(parents=True, exist_ok=True)
-    preds.to_parquet(PREDICTIONS_PARQUET)
+    lgb_preds.rename(columns=TARGETS).to_parquet(PREDICTIONS_PARQUET)
     print(f"per-row predictions written to {PREDICTIONS_PARQUET}")
 
 

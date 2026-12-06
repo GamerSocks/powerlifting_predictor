@@ -8,10 +8,10 @@ from powerlifting_predictor.baselines import (
     fit_lightgbm,
     lgbm_inputs,
     metrics,
+    predict_all,
     predict_last,
     predict_last_plus_progression,
     predict_lightgbm,
-    predict_lightgbm_sum,
 )
 
 NAN = np.nan
@@ -120,14 +120,14 @@ def test_lgbm_inputs_exclude_all_targets_and_identifiers():
     assert columns == {"Sex", "Country", "Tested", "BodyweightKg", "prev_total"}
 
 
-def test_lightgbm_trains_with_missing_target_and_sum_adds_lift_predictions():
+def test_lightgbm_trains_with_missing_target_and_predict_all_matches_each_model():
     df = _lgbm_examples()
     train, val = df[df["split"] == "train"], df[df["split"] == "val"]
     models = {lift: fit_lightgbm(train, val, lift) for lift in LIFTS}
-    pred_sum = predict_lightgbm_sum(models, df)
-    expected = sum(predict_lightgbm(models[lift], df) for lift in LIFTS)
-    assert pred_sum.notna().all() and len(pred_sum) == len(df)
-    np.testing.assert_allclose(pred_sum, expected)
+    preds = predict_all(models, df)
+    assert list(preds.columns) == LIFTS and preds.notna().all().all()
+    for lift in LIFTS:
+        np.testing.assert_allclose(preds[lift], predict_lightgbm(models[lift], df))
 
 
 def test_metrics_interval_coverage():
