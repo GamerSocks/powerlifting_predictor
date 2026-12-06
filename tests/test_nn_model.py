@@ -133,3 +133,38 @@ def test_calibration_hits_the_target_coverage_per_segment():
         assert inside[segment].mean() == pytest.approx(INTERVAL_LEVEL, abs=0.01)
     assert torch.equal(out["mean"], mean)
     assert calibrate(preds, part, None) is preds
+
+
+@pytest.mark.parametrize("dist_name", ["normal", "studentt"])
+def test_condition_on_squat(dist_name):
+    from powerlifting_predictor.nn_model import condition
+
+    d = _model(dist_name).eval()(*_inputs(4))
+    with torch.no_grad():
+        squat = d.loc[:, :1] + 20.0  # a strong squat
+        out = condition(d, [0], squat)
+        cov = d.scale_tril @ d.scale_tril.transpose(-1, -2)
+        # Bench and deadlift move by cov(lift, squat) / var(squat) per kg of squat surprise.
+        expected = d.loc[:, 1:] + cov[:, 1:, 0] / cov[:, :1, 0] * 20.0
+    assert torch.allclose(out["mean"][:, 0], squat[:, 0])
+    assert torch.allclose(out["low"][:, 0], out["high"][:, 0])  # observed: no spread
+    assert torch.allclose(out["mean"][:, 1:3], expected, rtol=1e-4)
+    assert torch.allclose(out["mean"][:, 3], out["mean"][:, :3].sum(1))
+    full = predict(d)
+    width = lambda p: p["high"] - p["mean"]  # noqa: E731
+    if dist_name == "normal":  # knowing a lift never widens the others' ranges
+        assert (width(out)[:, 1:] <= width(full)[:, 1:] + 1e-4).all()
+
+
+def test_condition_on_expected_values_matches_formula_and_factor():
+    from powerlifting_predictor.nn_model import condition
+
+    d = _model("normal").eval()(*_inputs(3))
+    with torch.no_grad():
+        out = condition(d, [0, 1], d.loc[:, :2])  # observed exactly as expected
+        scaled = condition(d, [0, 1], d.loc[:, :2], factor=torch.full((3,), 2.0))
+    assert torch.allclose(out["mean"][:, 2], d.loc[:, 2], atol=1e-4)
+    assert torch.allclose(
+        width := scaled["high"] - scaled["mean"], 2 * (out["high"] - out["mean"]), rtol=1e-4
+    )
+    assert width.shape == (3, 4)

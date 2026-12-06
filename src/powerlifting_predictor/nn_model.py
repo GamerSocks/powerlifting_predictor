@@ -132,3 +132,49 @@ def predict(dist, level: float = 0.8) -> dict[str, torch.Tensor]:
             stats.t.ppf(q, dist.df.flatten()[0].detach().item())
         )  # df is shared, broadcast per row
     return {"mean": mean, "low": mean - z * scale, "high": mean + z * scale}
+
+
+def condition(
+    dist,
+    observed: list[int],
+    values: torch.Tensor,
+    level: float = 0.8,
+    factor: torch.Tensor | None = None,
+) -> dict[str, torch.Tensor]:
+    """Mean and central `level` interval (columns squat, bench, deadlift, total) given that the
+    lifts with indices `observed` (0 squat, 1 bench, 2 deadlift) took `values` (B x k, kg).
+
+    Uses the standard conditional of the multivariate normal / Student-t: the remaining lifts
+    shift by S21 S11^-1 (x1 - mu1) and keep the covariance S22 - S21 S11^-1 S12; for the
+    Student-t the degrees of freedom grow by k and the scale is multiplied by (nu + d) / (nu + k),
+    d being the Mahalanobis distance of the observed lifts. `factor` (B,) scales each row's
+    intervals (interval calibration). Observed lifts are returned with a zero-width interval.
+    """
+    remaining = [i for i in range(3) if i not in observed]
+    tril = dist.scale_tril if factor is None else dist.scale_tril * factor[:, None, None]
+    cov = tril @ tril.transpose(-1, -2)
+    loc = dist.loc
+    s11 = cov[:, observed][:, :, observed]
+    s12 = cov[:, observed][:, :, remaining]
+    s22 = cov[:, remaining][:, :, remaining]
+    diff = values - loc[:, observed]
+    gain = torch.linalg.solve(s11, s12).transpose(-1, -2)  # S21 S11^-1
+    cond_loc = loc[:, remaining] + (gain @ diff[..., None]).squeeze(-1)
+    cond_cov = s22 - gain @ s12
+
+    q = (1 + level) / 2
+    if isinstance(dist, MultivariateNormal):
+        z = float(stats.norm.ppf(q))
+    else:
+        nu, k = dist.df.flatten()[0].detach().item(), len(observed)
+        d = (diff * torch.linalg.solve(s11, diff[..., None]).squeeze(-1)).sum(-1)
+        cond_cov = cond_cov * ((nu + d) / (nu + k))[:, None, None]
+        z = float(stats.t.ppf(q, nu + k))
+
+    mean = torch.empty(len(loc), 4, dtype=loc.dtype)
+    scale = torch.zeros(len(loc), 4, dtype=loc.dtype)
+    mean[:, observed], mean[:, remaining] = values, cond_loc
+    scale[:, remaining] = cond_cov.diagonal(dim1=-2, dim2=-1).sqrt()
+    mean[:, 3] = mean[:, :3].sum(-1)
+    scale[:, 3] = cond_cov.sum((-1, -2)).clamp(min=0).sqrt()  # observed lifts add no spread
+    return {"mean": mean, "low": mean - z * scale, "high": mean + z * scale}
