@@ -25,7 +25,13 @@ COMPARISONS = [
         RESULTS_DIR / "before_single_lift",
         RESULTS_DIR / "before_attempts",
     ),
-    ("attempts", "attempt features", RESULTS_DIR / "before_attempts", RESULTS_DIR),
+    (
+        "attempts",
+        "attempt features",
+        RESULTS_DIR / "before_attempts",
+        RESULTS_DIR / "before_year_age",
+    ),
+    ("year_age", "calendar year and age fallback", RESULTS_DIR / "before_year_age", RESULTS_DIR),
 ]
 # Neural models and the ensemble (all have interval and hidden-input results).
 NN_MODELS = [
