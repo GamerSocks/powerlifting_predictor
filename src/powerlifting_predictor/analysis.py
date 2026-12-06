@@ -205,6 +205,7 @@ def plot_live_meet(live: list[dict]) -> None:
         }
         grouped_bars(ax, labels, series, COLORS, fmt)
         ax.set_title(title, loc="left")
+        ax.margins(y=0.1)  # room for the value labels
         if metric == "coverage":  # labels sit on the 80% line: give them a backing
             ax.axhline(INTERVAL_LEVEL, color=TEXT, lw=1, ls="--", zorder=1)
             for label in ax.texts:
@@ -236,7 +237,7 @@ def plot_experience(table: pd.DataFrame) -> None:
                 color=TEXT_SECONDARY,
                 fontsize=7,
             )
-    ax.set(ylim=(0, None), ylabel="kg", xlabel="earlier full-power meets")
+    ax.set(ylim=(0, 1.12 * table.half_width.max()), ylabel="kg", xlabel="earlier full-power meets")
     ax.set_title("Total error and predicted range", loc="left")
     ax.legend(loc="upper right")
     ax = axes[1]
@@ -249,7 +250,7 @@ def plot_experience(table: pd.DataFrame) -> None:
     for a in axes:
         a.set_xticks(x, ticks)
     fig.suptitle(
-        "How fast does the model learn a lifter? Test totals by experience",
+        "Error and coverage of the total by number of earlier meets (test)",
         x=0.01,
         ha="left",
         color=TEXT,
