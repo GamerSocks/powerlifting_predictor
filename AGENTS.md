@@ -87,6 +87,7 @@ uv run python -m powerlifting_predictor.plots      # PNGs from results/*.csv int
 | Total, new lifters | 86.0 | 58.1 (sum: **58.0**) | 58.9 | 59.0 | 58.6 |
 
 - **Sequence model** (GRU over the last 16 meets): about 3–4% better than LightGBM and the summary-feature NN for returning lifters, on every lift and on both val and test. No gain for new lifters, as expected. It converged (learning rate down to 6e-5), with no overfitting (eval-mode NLL: train 11.84, val 11.60, test 11.51). ν is about 6.1, and its 80% ranges cover 82% (new lifters 77%). It is the best model so far.
+- **Bigger model not worth it:** `nn_studentt_seq_big` (MLP 512×4, GRU 128) gains only 0.1 kg on the total (32.43 vs 32.51; returning lifters 20.89 vs 21.02) for about 3× the training time and 5× the size. Model capacity is not the bottleneck; keep `nn_studentt_seq` (256×3, GRU 64) as the main model. Further gains have to come from more information (e.g. attempts, single-lift meets) or ensembling.
 - **Near the data's limit:** three model types land within about 1 kg of each other. Returning lifters are off by about 4.3% of their total, partly irreducible meet-to-meet variation.
 - **Accuracy:** the first neural model (summary features + MLP) ties with LightGBM; all differences are under 1 kg.
 - **Student-t vs. Gaussian:** Student-t is better. Its test NLL is 11.57 vs. 11.84, and its 80% ranges cover 82% of test results vs. 85% (the Gaussian ranges are too wide). The learned ν is about 5.8, so the errors are clearly heavy-tailed. Use Student-t by default.
