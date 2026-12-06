@@ -27,8 +27,17 @@ HIDEABLE_GROUPS: dict[str, list[str]] = {
     "age": ["Age", "AgeApprox"],
     "date": ["Year", "days_since_prev", "days_since_first"],
 }
-# Wide enough for elite lifters (e.g. Dots ~650), still cuts obvious entry errors.
-CLIP_QUANTILES = (0.0005, 0.9995)
+# Numeric inputs are clipped to train quantiles. Strength levels (lifts, totals, Dots,
+# bodyweight) get wide bounds so elite lifters (e.g. Dots ~650) are not cut off; everything
+# else (gains, day gaps, counts, attempt gaps) has noisy, error-prone tails and keeps narrow ones.
+CLIP_QUANTILES = (0.005, 0.995)
+WIDE_CLIP_QUANTILES = (0.0005, 0.9995)
+STRENGTH_WORDS = ("squat", "bench", "deadlift", "total", "dots", "bodyweight")
+WIDE_CLIP = [
+    c
+    for c in NUMERIC
+    if any(w in c.lower() for w in STRENGTH_WORDS) and not c.endswith(("_made", "_missed_above"))
+]
 
 
 def _group_masks(columns: list[str]) -> torch.Tensor:
@@ -64,7 +73,11 @@ class Preprocessor:
         self.vocab = {c: _values(df[c]) for c in CATEGORICAL}
         self.cardinalities = [len(self.vocab[c]) + 1 for c in CATEGORICAL]
         x = df[NUMERIC].to_numpy(np.float64)
-        self.lo, self.hi = np.nanquantile(x, CLIP_QUANTILES, axis=0)
+        wide = np.isin(NUMERIC, WIDE_CLIP)
+        narrow_lo, narrow_hi = np.nanquantile(x, CLIP_QUANTILES, axis=0)
+        wide_lo, wide_hi = np.nanquantile(x, WIDE_CLIP_QUANTILES, axis=0)
+        self.lo = np.where(wide, wide_lo, narrow_lo)
+        self.hi = np.where(wide, wide_hi, narrow_hi)
         x = np.clip(x, self.lo, self.hi)
         self.mean = np.nanmean(x, axis=0)
         self.std = np.nanstd(x, axis=0)

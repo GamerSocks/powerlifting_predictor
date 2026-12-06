@@ -8,9 +8,10 @@ import torch
 from powerlifting_predictor.features import HISTORY_FEATURES
 from powerlifting_predictor.nn_data import (
     CATEGORICAL,
-    CLIP_QUANTILES,
     HIDEABLE_GROUPS,
     NUMERIC,
+    WIDE_CLIP,
+    WIDE_CLIP_QUANTILES,
     Preprocessor,
     hide,
     hide_groups,
@@ -69,7 +70,7 @@ def test_categories_unknown_is_zero(train):
 def test_numeric_clip_standardise_and_missing(train):
     pre = Preprocessor().fit(train)
     bw = train["BodyweightKg"].to_numpy()
-    lo, hi = np.quantile(bw, CLIP_QUANTILES)
+    lo, hi = np.quantile(bw, WIDE_CLIP_QUANTILES)  # bodyweight is a strength feature
     clipped = np.clip(bw, lo, hi)
 
     test = _examples(2)
@@ -170,3 +171,9 @@ def test_hide_date_and_age_groups(train, group, columns):
     for c in columns:
         assert c in HIDEABLE_GROUPS[group]
         assert (hidden.num[:, _col(c)] == 0).all() and (hidden.missing[:, _col(c)] == 1).all()
+
+
+def test_wide_clipping_only_for_strength_features():
+    assert {"prev_dots", "best_prev_total", "prev_squat", "BodyweightKg"} <= set(WIDE_CLIP)
+    narrow = {"gain_per_year", "days_since_prev", "n_prev", "prev_bench_missed_above", "Age"}
+    assert not narrow & set(WIDE_CLIP)
