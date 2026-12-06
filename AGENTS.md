@@ -111,31 +111,33 @@ Caveats: only final attempt weights are recorded (not changes before the attempt
 
 ## Results (test split, MAE in kg; full tables in `results/*.csv`)
 
-Current models (single-lift history, attempt features, calendar year, age fallback, calibrated intervals, same-day equipment rule, wide clipping for strength features):
+Current models (single-lift history, attempt features, calendar year, age fallback, calibrated intervals, same-day equipment rule, wide clipping for strength features, reviewer's data fixes):
 
 | Target | LightGBM | NN Student-t + sequence | Ensemble (sequence + LightGBM) |
 |---|---|---|---|
-| Squat | 14.5 | 14.3 | **14.2** |
+| Squat | 14.6 | 14.3 | **14.2** |
 | Bench | 8.8 | 8.6 | **8.6** |
 | Deadlift | 14.2 | 14.0 | **14.0** |
 | Total | 32.4 | 31.8 | **31.6** |
-| Total, returning lifters | 21.9 | 20.8 | **20.8** |
-| Total, new lifters | 56.6 | 57.0 | **56.4** |
+| Total, returning lifters | 21.8 | 20.8 | **20.7** |
+| Total, new lifters | 56.7 | 57.0 | **56.4** |
 
+- **Reviewer's data fixes** (equipment preference for identical same-day totals, 20 kg floor for full-power lifts, names with both sexes dropped, repeated same-day single-lift entries dropped; 6,020 fewer full-power rows, 9,359 fewer single-lift rows): no real effect, as expected for 0.3% of rows. Ensemble total 31.58 → 31.57 (returning 20.76 → 20.72, new 56.39 → 56.44), network 31.82 → 31.80, LightGBM 32.43 → 32.41, hidden-input scenarios 0.02–0.08 kg better, coverage unchanged (79.8%); all within run-to-run noise. Sequence model val NLL 11.523 after 40 epochs (learning rate down to 2e-6). Ensemble weights: returning 0.80 for every lift, new 0.40 / 0.50 / 0.35. Results before are in `results/before_data_fixes/`.
 - **Same-day equipment rule and wider clipping:** the data change (2,212 recovered lifters) made the network about 0.2 kg worse (total 31.62 → 31.82; also on the old lifters alone, and val NLL 11.508 → 11.526), while LightGBM improved slightly (32.61 → 32.43); ensemble 31.49 → 31.58. A diagnostic run with the old narrow clipping on the new data gave the same result (val NLL 11.527), so the clipping is not the cause; the recovered lifters' mixed Raw/Equipped histories are a plausible but unconfirmed reason. **Decision: keep the change** (more faithful to the data; the cost is small). Austin Perkins (Dots ~674 at Sheffield V, 928.5 kg at 73.7 kg) is still underestimated: 870 predicted, about 2.7 SD below; elite outliers regress towards the population.
-- **Ensemble weights now** (network share): returning lifters 0.80 (squat, deadlift) and 0.85 (bench), new lifters 0.35 / 0.50 / 0.35.
 
-**Attempt models** (`attempts.py`; trained on 1.5M val-split attempts, evaluated on 2.4M test attempts):
+**Attempt models** (`attempts.py`, with bombed-out meets; trained on 1.6M val-split attempts, evaluated on 2.4M test attempts):
 
 | | Model | Baseline |
 |---|---|---|
-| Make: log loss (all attempts) | **0.425** | 0.445 (make rate per lift/attempt/last made); 0.585 (`p_dist` from the network) |
-| Make: AUC | **0.78** | 0.75; 0.67 |
-| Next weight: MAE (rounded to 2.5 kg) | **4.7 kg** | 5.2 kg (median jump) |
-| Next weight: exactly right | **31%** | 28% |
+| Make: log loss (all attempts) | **0.440** | 0.460 (make rate per lift/attempt/last made); 0.595 (`p_dist` from the network) |
+| Make: AUC | **0.78** | 0.74; 0.67 |
+| Make: log loss, 3rd attempt after two misses (made 52%) | **0.663** | 0.689; 0.914 |
+| Next weight: MAE (rounded to 2.5 kg) | **4.75 kg** | 5.20 kg (median jump) |
+| Next weight: exactly right | **32%** | 28% |
 
-- **Chance to make:** well calibrated (each 10% bin within about 1.5 points; e.g. predicted 0.75 → 0.75 made). Within one lift and attempt number the AUC is only 0.62–0.70: lifters choose weights they expect to make, so the outcome is hard to predict beyond the attempt number and whether the last one was made. The network's own `p_dist` alone is much worse (log loss 0.585): an attempt can be missed below one's max (technique, judging), so P(best ≥ weight) is not the chance of a single attempt; as an input it still helps. The monotone constraint cost nothing (0.424 → 0.425).
-- **Next weight:** openers are the hardest (MAE 12.8 kg squat, 6.1 bench, 9.1 deadlift; baseline 13.1/6.4/9.8), since they inherit the error of the lift prediction. 2nd and 3rd attempts: 1.4–3.2 kg (baseline 1.7–3.8), right to the 2.5 kg step 29–57% of the time. The 80% ranges cover 82–86% for openers and 89–95% later (wider than 80% because the rounded bounds are inclusive on a discrete grid).
+- **Bombed-out meets** were missing before (cleaning keeps only meets with a total), so a 3rd attempt after two misses always looked made: the old model gave 100%, now e.g. 65% for Janne's squat after two misses at 250 (test rate 52%). The old numbers (log loss 0.425, AUC 0.78) were on that filtered population, so they are not comparable; the harder rows raise the log loss.
+- **Chance to make:** well calibrated (each 10% bin within about 2 points). Within one lift and attempt number the AUC is only 0.62–0.70 (base rate per attempt 0.50–0.55; `p_dist` 0.55–0.63): lifters choose weights they expect to make, so the outcome is hard to predict beyond the attempt number and whether the last one was made. The network's own `p_dist` alone is much worse (log loss 0.595): an attempt can be missed below one's max (technique, judging), so P(best ≥ weight) is not the chance of a single attempt; as an input it still helps. The monotone constraint cost nothing (0.424 → 0.425 before bomb-outs).
+- **Next weight:** openers are the hardest (MAE 13.0 kg squat, 6.3 bench, 9.2 deadlift; baseline 13.3/6.5/9.9), since they inherit the error of the lift prediction. 2nd and 3rd attempts: 1.3–3.2 kg (baseline 1.6–3.8), right to the 2.5 kg step 29–57% of the time. After a miss the median-jump baseline hits the exact weight more often (69% vs 62%: it repeats the weight exactly, the quantile model sometimes rounds to the next step), though the model's MAE is lower (2.21 vs 2.28). The 80% ranges cover 82–86% for openers and 89–95% later (wider than 80% because the rounded bounds are inclusive on a discrete grid).
 
 Previous models (before the same-day rule and wider clipping):
 

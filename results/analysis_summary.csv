@@ -1,120 +1,120 @@
 analysis,group,metric,value
-model,all,df,5.9478
-residual_correlation,squat-bench,empirical,0.4878
-residual_correlation,squat-bench,model,0.5185
-residual_correlation,squat-deadlift,empirical,0.5945
-residual_correlation,squat-deadlift,model,0.5757
-residual_correlation,bench-deadlift,empirical,0.4359
-residual_correlation,bench-deadlift,model,0.4715
-good_day,squat->bench,slope_empirical,0.4483
-good_day,squat->bench,slope_model,0.5064
-good_day,squat->deadlift,slope_empirical,0.6180
-good_day,squat->deadlift,slope_model,0.5627
-good_day,bench->squat,slope_empirical,0.5308
-good_day,bench->squat,slope_model,0.5176
-good_day,bench->deadlift,slope_empirical,0.4931
-good_day,bench->deadlift,slope_model,0.4700
-live_meet,"returning, before meet",mae,20.7889
-live_meet,"returning, before meet",width,60.5319
-live_meet,"returning, before meet",coverage,0.8021
-live_meet,"new, before meet",mae,56.9671
-live_meet,"new, before meet",width,173.9724
-live_meet,"new, before meet",coverage,0.7819
-live_meet,"returning, after squat",mae,11.0225
-live_meet,"returning, after squat",width,32.0044
-live_meet,"returning, after squat",coverage,0.7770
-live_meet,"new, after squat",mae,19.2957
-live_meet,"new, after squat",width,62.7952
-live_meet,"new, after squat",coverage,0.8085
-live_meet,"returning, after squat + bench",mae,8.3938
-live_meet,"returning, after squat + bench",width,24.3438
-live_meet,"returning, after squat + bench",coverage,0.7777
-live_meet,"new, after squat + bench",mae,13.6081
-live_meet,"new, after squat + bench",width,44.1463
-live_meet,"new, after squat + bench",coverage,0.8067
-experience,n_prev 0,n,98928.0000
-experience,n_prev 0,mae,56.9671
-experience,n_prev 0,half_width,86.9862
-experience,n_prev 0,coverage,0.7819
-experience,n_prev 1,n,56489.0000
-experience,n_prev 1,mae,22.1456
-experience,n_prev 1,half_width,32.6800
-experience,n_prev 1,coverage,0.7959
-experience,n_prev 2,n,38701.0000
-experience,n_prev 2,mae,20.1520
-experience,n_prev 2,half_width,29.6742
-experience,n_prev 2,coverage,0.7985
-experience,n_prev 3,n,28475.0000
-experience,n_prev 3,mae,19.4033
-experience,n_prev 3,half_width,28.8759
-experience,n_prev 3,coverage,0.8035
-experience,n_prev 4,n,21490.0000
-experience,n_prev 4,mae,19.5002
-experience,n_prev 4,half_width,28.4778
+model,all,df,5.9707
+residual_correlation,squat-bench,empirical,0.4873
+residual_correlation,squat-bench,model,0.5171
+residual_correlation,squat-deadlift,empirical,0.5944
+residual_correlation,squat-deadlift,model,0.5751
+residual_correlation,bench-deadlift,empirical,0.4353
+residual_correlation,bench-deadlift,model,0.4690
+good_day,squat->bench,slope_empirical,0.4478
+good_day,squat->bench,slope_model,0.5051
+good_day,squat->deadlift,slope_empirical,0.6192
+good_day,squat->deadlift,slope_model,0.5615
+good_day,bench->squat,slope_empirical,0.5303
+good_day,bench->squat,slope_model,0.5166
+good_day,bench->deadlift,slope_empirical,0.4935
+good_day,bench->deadlift,slope_model,0.4679
+live_meet,"returning, before meet",mae,20.7432
+live_meet,"returning, before meet",width,60.3170
+live_meet,"returning, before meet",coverage,0.8016
+live_meet,"new, before meet",mae,56.9769
+live_meet,"new, before meet",width,174.1401
+live_meet,"new, before meet",coverage,0.7821
+live_meet,"returning, after squat",mae,11.0050
+live_meet,"returning, after squat",width,31.9424
+live_meet,"returning, after squat",coverage,0.7766
+live_meet,"new, after squat",mae,19.2814
+live_meet,"new, after squat",width,62.7866
+live_meet,"new, after squat",coverage,0.8086
+live_meet,"returning, after squat + bench",mae,8.3863
+live_meet,"returning, after squat + bench",width,24.3029
+live_meet,"returning, after squat + bench",coverage,0.7768
+live_meet,"new, after squat + bench",mae,13.6095
+live_meet,"new, after squat + bench",width,44.1610
+live_meet,"new, after squat + bench",coverage,0.8069
+experience,n_prev 0,n,98829.0000
+experience,n_prev 0,mae,56.9769
+experience,n_prev 0,half_width,87.0700
+experience,n_prev 0,coverage,0.7821
+experience,n_prev 1,n,56417.0000
+experience,n_prev 1,mae,22.1135
+experience,n_prev 1,half_width,32.6493
+experience,n_prev 1,coverage,0.7963
+experience,n_prev 2,n,38639.0000
+experience,n_prev 2,mae,20.1101
+experience,n_prev 2,half_width,29.5510
+experience,n_prev 2,coverage,0.7976
+experience,n_prev 3,n,28438.0000
+experience,n_prev 3,mae,19.3469
+experience,n_prev 3,half_width,28.7807
+experience,n_prev 3,coverage,0.8043
+experience,n_prev 4,n,21460.0000
+experience,n_prev 4,mae,19.5004
+experience,n_prev 4,half_width,28.3955
 experience,n_prev 4,coverage,0.8063
-experience,n_prev 5,n,16186.0000
-experience,n_prev 5,mae,19.7745
-experience,n_prev 5,half_width,28.4545
-experience,n_prev 5,coverage,0.8020
-experience,n_prev 6,n,12496.0000
-experience,n_prev 6,mae,19.6878
-experience,n_prev 6,half_width,28.6087
-experience,n_prev 6,coverage,0.8034
-experience,n_prev 7,n,9495.0000
-experience,n_prev 7,mae,19.9737
-experience,n_prev 7,half_width,29.0015
-experience,n_prev 7,coverage,0.8091
-experience,n_prev 8,n,7409.0000
-experience,n_prev 8,mae,21.0977
-experience,n_prev 8,half_width,29.7051
-experience,n_prev 8,coverage,0.8097
-experience,n_prev 9,n,5913.0000
-experience,n_prev 9,mae,21.6097
-experience,n_prev 9,half_width,30.0216
-experience,n_prev 9,coverage,0.8035
-experience,n_prev 10+,n,30602.0000
-experience,n_prev 10+,mae,22.2900
-experience,n_prev 10+,half_width,31.3174
-experience,n_prev 10+,coverage,0.8091
+experience,n_prev 5,n,16161.0000
+experience,n_prev 5,mae,19.7418
+experience,n_prev 5,half_width,28.3853
+experience,n_prev 5,coverage,0.8012
+experience,n_prev 6,n,12475.0000
+experience,n_prev 6,mae,19.6275
+experience,n_prev 6,half_width,28.5132
+experience,n_prev 6,coverage,0.8032
+experience,n_prev 7,n,9479.0000
+experience,n_prev 7,mae,19.9315
+experience,n_prev 7,half_width,28.8867
+experience,n_prev 7,coverage,0.8097
+experience,n_prev 8,n,7394.0000
+experience,n_prev 8,mae,20.9818
+experience,n_prev 8,half_width,29.5572
+experience,n_prev 8,coverage,0.8071
+experience,n_prev 9,n,5896.0000
+experience,n_prev 9,mae,21.5635
+experience,n_prev 9,half_width,29.7673
+experience,n_prev 9,coverage,0.8026
+experience,n_prev 10+,n,30521.0000
+experience,n_prev 10+,mae,22.2083
+experience,n_prev 10+,half_width,31.0743
+experience,n_prev 10+,coverage,0.8062
 range_levels,"before meet, returning, squat",coverage_50%,0.4864
-range_levels,"before meet, returning, bench",coverage_50%,0.5000
-range_levels,"before meet, returning, deadlift",coverage_50%,0.4886
-range_levels,"before meet, returning, total",coverage_50%,0.4977
-range_levels,"before meet, new, squat",coverage_50%,0.4620
+range_levels,"before meet, returning, bench",coverage_50%,0.5009
+range_levels,"before meet, returning, deadlift",coverage_50%,0.4880
+range_levels,"before meet, returning, total",coverage_50%,0.4972
+range_levels,"before meet, new, squat",coverage_50%,0.4637
 range_levels,"before meet, new, bench",coverage_50%,0.4682
-range_levels,"before meet, new, deadlift",coverage_50%,0.4787
-range_levels,"before meet, new, total",coverage_50%,0.4660
-range_levels,"after squat, returning, bench",coverage_50%,0.4812
-range_levels,"after squat, returning, deadlift",coverage_50%,0.4732
-range_levels,"after squat, returning, total",coverage_50%,0.4681
-range_levels,"after squat, new, bench",coverage_50%,0.4935
-range_levels,"after squat, new, deadlift",coverage_50%,0.4931
-range_levels,"after squat, new, total",coverage_50%,0.4922
+range_levels,"before meet, new, deadlift",coverage_50%,0.4776
+range_levels,"before meet, new, total",coverage_50%,0.4661
+range_levels,"after squat, returning, bench",coverage_50%,0.4823
+range_levels,"after squat, returning, deadlift",coverage_50%,0.4724
+range_levels,"after squat, returning, total",coverage_50%,0.4672
+range_levels,"after squat, new, bench",coverage_50%,0.4942
+range_levels,"after squat, new, deadlift",coverage_50%,0.4935
+range_levels,"after squat, new, total",coverage_50%,0.4929
 range_levels,"before meet, returning, squat",coverage_80%,0.7881
-range_levels,"before meet, returning, bench",coverage_80%,0.8043
-range_levels,"before meet, returning, deadlift",coverage_80%,0.7914
-range_levels,"before meet, returning, total",coverage_80%,0.8021
-range_levels,"before meet, new, squat",coverage_80%,0.7783
-range_levels,"before meet, new, bench",coverage_80%,0.7887
-range_levels,"before meet, new, deadlift",coverage_80%,0.7922
-range_levels,"before meet, new, total",coverage_80%,0.7819
-range_levels,"after squat, returning, bench",coverage_80%,0.7894
-range_levels,"after squat, returning, deadlift",coverage_80%,0.7777
-range_levels,"after squat, returning, total",coverage_80%,0.7770
-range_levels,"after squat, new, bench",coverage_80%,0.8028
-range_levels,"after squat, new, deadlift",coverage_80%,0.8107
-range_levels,"after squat, new, total",coverage_80%,0.8085
-range_levels,"before meet, returning, squat",coverage_95%,0.9438
-range_levels,"before meet, returning, bench",coverage_95%,0.9527
-range_levels,"before meet, returning, deadlift",coverage_95%,0.9443
+range_levels,"before meet, returning, bench",coverage_80%,0.8051
+range_levels,"before meet, returning, deadlift",coverage_80%,0.7907
+range_levels,"before meet, returning, total",coverage_80%,0.8016
+range_levels,"before meet, new, squat",coverage_80%,0.7801
+range_levels,"before meet, new, bench",coverage_80%,0.7881
+range_levels,"before meet, new, deadlift",coverage_80%,0.7921
+range_levels,"before meet, new, total",coverage_80%,0.7821
+range_levels,"after squat, returning, bench",coverage_80%,0.7905
+range_levels,"after squat, returning, deadlift",coverage_80%,0.7773
+range_levels,"after squat, returning, total",coverage_80%,0.7766
+range_levels,"after squat, new, bench",coverage_80%,0.8033
+range_levels,"after squat, new, deadlift",coverage_80%,0.8114
+range_levels,"after squat, new, total",coverage_80%,0.8086
+range_levels,"before meet, returning, squat",coverage_95%,0.9437
+range_levels,"before meet, returning, bench",coverage_95%,0.9528
+range_levels,"before meet, returning, deadlift",coverage_95%,0.9440
 range_levels,"before meet, returning, total",coverage_95%,0.9480
-range_levels,"before meet, new, squat",coverage_95%,0.9544
-range_levels,"before meet, new, bench",coverage_95%,0.9600
+range_levels,"before meet, new, squat",coverage_95%,0.9551
+range_levels,"before meet, new, bench",coverage_95%,0.9599
 range_levels,"before meet, new, deadlift",coverage_95%,0.9585
-range_levels,"before meet, new, total",coverage_95%,0.9561
-range_levels,"after squat, returning, bench",coverage_95%,0.9484
-range_levels,"after squat, returning, deadlift",coverage_95%,0.9422
-range_levels,"after squat, returning, total",coverage_95%,0.9448
-range_levels,"after squat, new, bench",coverage_95%,0.9595
-range_levels,"after squat, new, deadlift",coverage_95%,0.9663
-range_levels,"after squat, new, total",coverage_95%,0.9648
+range_levels,"before meet, new, total",coverage_95%,0.9563
+range_levels,"after squat, returning, bench",coverage_95%,0.9490
+range_levels,"after squat, returning, deadlift",coverage_95%,0.9420
+range_levels,"after squat, returning, total",coverage_95%,0.9446
+range_levels,"after squat, new, bench",coverage_95%,0.9597
+range_levels,"after squat, new, deadlift",coverage_95%,0.9664
+range_levels,"after squat, new, total",coverage_95%,0.9650
