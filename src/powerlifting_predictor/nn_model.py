@@ -6,6 +6,7 @@ lifts, so its distribution follows from the same parameters. Optionally, a GRU e
 lifter's recent meets (see sequences.py) and its summary joins the MLP input.
 """
 
+import numpy as np
 import torch
 from pyro.distributions import MultivariateStudentT
 from scipy import stats
@@ -134,21 +135,11 @@ def predict(dist, level: float = 0.8) -> dict[str, torch.Tensor]:
     return {"mean": mean, "low": mean - z * scale, "high": mean + z * scale}
 
 
-def conditional(
+def conditional_params(
     dist, observed: list[int], values: torch.Tensor, factor: torch.Tensor | None = None
 ) -> tuple[torch.Tensor, torch.Tensor, float]:
-    """Location and scale (B x 4: squat, bench, deadlift, total) and degrees of freedom of
-    the lifts given that the lifts with indices `observed` (0 squat, 1 bench, 2 deadlift)
-    took `values` (B x k, kg); `observed` may be empty.
-
-    Uses the standard conditional of the multivariate normal / Student-t: the remaining lifts
-    shift by S21 S11^-1 (x1 - mu1) and keep the covariance S22 - S21 S11^-1 S12; for the
-    Student-t the degrees of freedom grow by k and the scale is multiplied by (nu + d) / (nu + k),
-    d being the Mahalanobis distance of the observed lifts. `factor` (B,) scales each row's
-    spread (interval calibration). Observed lifts get location = value and scale 0. Each
-    remaining lift (and the total) is then a Student-t (normal if df is inf) with this
-    location and scale.
-    """
+    """Location (B x r), covariance (B x r x r) and degrees of freedom of the r remaining
+    lifts (in lift order) given the observed ones; see `conditional`."""
     remaining = [i for i in range(3) if i not in observed]
     tril = dist.scale_tril if factor is None else dist.scale_tril * factor[:, None, None]
     cov = tril @ tril.transpose(-1, -2)
@@ -172,14 +163,69 @@ def conditional(
             cond_cov = cond_cov * ((nu + d) / (nu + k))[:, None, None]
     else:
         cond_loc, cond_cov = loc, cov
+    return cond_loc, cond_cov, nu + k
 
+
+def sample_above(
+    loc: np.ndarray,
+    cov: np.ndarray,
+    df: float,
+    current: int,
+    floor: float,
+    n: int,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """n draws (n x r) from a multivariate Student-t (normal if df is inf) with location
+    `loc` (r) and scale matrix `cov` (r x r), restricted to x[current] >= floor.
+
+    Exact: x[current] comes from its truncated marginal (inverse CDF), the other coordinates
+    from their conditional given it (a Student-t with df + 1 and the usual rescaling)."""
+    sd = np.sqrt(cov[current, current])
+    marginal = stats.norm() if np.isinf(df) else stats.t(df)
+    low = min(float(marginal.cdf((floor - loc[current]) / sd)), 1 - 1e-9)
+    u = rng.uniform(low, 1 - 1e-12, n)
+    x_current = loc[current] + sd * marginal.ppf(u)
+    out = np.empty((n, len(loc)))
+    out[:, current] = x_current
+    others = [i for i in range(len(loc)) if i != current]
+    if others:
+        gain = cov[others, current] / cov[current, current]
+        mean = loc[others] + np.outer(x_current - loc[current], gain)
+        cov_others = cov[np.ix_(others, others)] - np.outer(gain, cov[current, others])
+        z = rng.multivariate_normal(np.zeros(len(others)), cov_others, n)
+        if not np.isinf(df):
+            d = (x_current - loc[current]) ** 2 / cov[current, current]
+            stretch = np.sqrt((df + d) / (df + 1) / (rng.chisquare(df + 1, n) / (df + 1)))
+            z = z * stretch[:, None]
+        out[:, others] = mean + z
+    return out
+
+
+def conditional(
+    dist, observed: list[int], values: torch.Tensor, factor: torch.Tensor | None = None
+) -> tuple[torch.Tensor, torch.Tensor, float]:
+    """Location and scale (B x 4: squat, bench, deadlift, total) and degrees of freedom of
+    the lifts given that the lifts with indices `observed` (0 squat, 1 bench, 2 deadlift)
+    took `values` (B x k, kg); `observed` may be empty.
+
+    Uses the standard conditional of the multivariate normal / Student-t: the remaining lifts
+    shift by S21 S11^-1 (x1 - mu1) and keep the covariance S22 - S21 S11^-1 S12; for the
+    Student-t the degrees of freedom grow by k and the scale is multiplied by (nu + d) / (nu + k),
+    d being the Mahalanobis distance of the observed lifts. `factor` (B,) scales each row's
+    spread (interval calibration). Observed lifts get location = value and scale 0. Each
+    remaining lift (and the total) is then a Student-t (normal if df is inf) with this
+    location and scale.
+    """
+    remaining = [i for i in range(3) if i not in observed]
+    loc = dist.loc
+    cond_loc, cond_cov, df = conditional_params(dist, observed, values, factor)
     mean = torch.empty(len(loc), 4, dtype=loc.dtype, device=loc.device)
     scale = torch.zeros(len(loc), 4, dtype=loc.dtype, device=loc.device)
     mean[:, observed], mean[:, remaining] = values.to(loc), cond_loc
     scale[:, remaining] = cond_cov.diagonal(dim1=-2, dim2=-1).sqrt()
     mean[:, 3] = mean[:, :3].sum(-1)
     scale[:, 3] = cond_cov.sum((-1, -2)).clamp(min=0).sqrt()  # observed lifts add no spread
-    return mean, scale, nu + k
+    return mean, scale, df
 
 
 def condition(

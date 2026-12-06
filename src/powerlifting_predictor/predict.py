@@ -41,10 +41,18 @@ from powerlifting_predictor.clean import CLEAN_PARQUET, SINGLE_PARQUET
 from powerlifting_predictor.ensemble import COLUMNS, LIFTS, NEEDED_BY_LIGHTGBM
 from powerlifting_predictor.features import DAYS_PER_YEAR, build_examples, build_history
 from powerlifting_predictor.nn_data import hide_groups
-from powerlifting_predictor.nn_model import LiftModel, condition, conditional, predict
+from powerlifting_predictor.nn_model import (
+    LiftModel,
+    condition,
+    conditional,
+    conditional_params,
+    predict,
+    sample_above,
+)
 from powerlifting_predictor.train import CHECKPOINT_DIR, RESULTS_DIR, calibrate, run_model
 
 LEVELS = (0.5, 0.8, 0.95)
+SAMPLES = 100_000  # draws for live predictions with a lift in progress
 DEFAULT_MODEL = "nn_studentt_seq"
 NEW_LIFTER = "(new lifter)"
 # Optional target-meet inputs; the names match nn_data.HIDEABLE_GROUPS.
@@ -100,6 +108,11 @@ class MeetState:
     current: str | None  # lift of the next attempt; None when all lifts are done
     bests: dict[str, float]  # best of each finished lift with a made attempt (for conditioning)
     misses_before: float  # misses in finished lifts (NaN if any finished lift lacks attempts)
+    floor: float | None = None  # heaviest made attempt so far in the current lift
+
+    def floors(self) -> dict[str, float]:
+        """Lower bound on today's best of the lift in progress, if any attempt was made."""
+        return {self.current: self.floor} if self.current and self.floor else {}
 
 
 def meet_state(attempts: dict[str, list[float]], known: dict[str, float]) -> MeetState:
@@ -125,7 +138,8 @@ def meet_state(attempts: dict[str, list[float]], known: dict[str, float]) -> Mee
             later = [other for other in LIFTS[LIFTS.index(lift) + 1 :] if attempts.get(other)]
             if later or any(other in known for other in LIFTS[LIFTS.index(lift) + 1 :]):
                 raise ValueError(f"{lift} is not finished, but a later lift has results")
-            return MeetState(lift, bests, misses)
+            floor = max((w for w in done if w > 0), default=None)
+            return MeetState(lift, bests, misses, floor)
     return MeetState(None, bests, misses)
 
 
@@ -182,15 +196,23 @@ class Predictor:
     # --- prediction ----------------------------------------------------------------------
 
     def predict(
-        self, name: str | None, target: TargetMeet, known: dict[str, float] | None = None
+        self,
+        name: str | None,
+        target: TargetMeet,
+        known: dict[str, float] | None = None,
+        floors: dict[str, float] | None = None,
     ) -> Prediction:
-        """Predict lifter `name` (None = new lifter) at `target`, given lifts already done."""
+        """Predict lifter `name` (None = new lifter) at `target`, given lifts already done
+        (`known`) and, for the lift in progress, the heaviest attempt made so far (`floors`,
+        a lower bound on today's best of that lift)."""
         known = known or {}
         dist, part, factor = self._distribution(name, target)
         hidden = target.unknown()
         segment = "new" if part["n_prev"].iloc[0] == 0 else "returning"
 
         observed = [LIFTS.index(lift) for lift in known]
+        if floors:
+            return self._predict_above(dist, factor, target, known, floors)
         per_level = {}
         for level in LEVELS:
             if known:
@@ -227,6 +249,42 @@ class Predictor:
         return Prediction(
             target=target,
             model=model,
+            mean={col: float(mean[j]) for j, col in enumerate(COLUMNS)},
+            ranges=ranges,
+            known=known,
+        )
+
+    def _predict_above(self, dist, factor, target, known, floors) -> Prediction:
+        """Live prediction with the lift in progress at least its heaviest made attempt: the
+        conditional distribution given the finished lifts, restricted to that bound, summarised
+        from SAMPLES exact draws (centres = means, ranges = central quantiles)."""
+        ((lift, floor),) = floors.items()
+        observed = [LIFTS.index(x) for x in known]
+        remaining = [i for i in range(3) if i not in observed]
+        values = torch.tensor([[known[LIFTS[i]] for i in observed]], dtype=torch.float32)
+        with torch.no_grad():
+            loc, cov, df = conditional_params(dist, observed, values, factor)
+        draws = np.empty((SAMPLES, 4))
+        draws[:, observed] = values.numpy()
+        draws[:, remaining] = sample_above(
+            loc[0].double().numpy(),
+            cov[0].double().numpy(),
+            df,
+            remaining.index(LIFTS.index(lift)),
+            floor,
+            SAMPLES,
+            np.random.default_rng(0),
+        )
+        draws[:, 3] = draws[:, :3].sum(axis=1)
+        mean = draws.mean(axis=0)
+        ranges = {}
+        for level in LEVELS:
+            low, high = np.quantile(draws, [(1 - level) / 2, (1 + level) / 2], axis=0)
+            ranges[level] = {col: (float(low[j]), float(high[j])) for j, col in enumerate(COLUMNS)}
+        done = f"conditioned on {', '.join(known)}; " if known else ""
+        return Prediction(
+            target=target,
+            model=f"network, {done}{lift} at least {floor:g} kg (made)",
             mean={col: float(mean[j]) for j, col in enumerate(COLUMNS)},
             ranges=ranges,
             known=known,
@@ -512,7 +570,7 @@ def main() -> None:
         runs.append(("Missing inputs filled from the last meet", filled))
     for label, meet in runs:
         try:
-            prediction = predictor.predict(name, meet, known_lifts)
+            prediction = predictor.predict(name, meet, known_lifts, state.floors())
         except ValueError as error:  # e.g. missing sex, or a date before the last meet
             sys.exit(f"Cannot predict: {error}")
         print(f"\n=== {label}")

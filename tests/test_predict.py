@@ -83,8 +83,10 @@ def test_build_frames_rejects_bad_targets():
 def test_meet_state_finds_the_next_lift_and_finished_bests():
     state = meet_state({}, {})
     assert state.current == "squat" and state.bests == {} and state.misses_before == 0
-    state = meet_state({"squat": [200, 210, -220], "bench": [130]}, {})
+    assert state.floors() == {}
+    state = meet_state({"squat": [200, 210, -220], "bench": [130, -135]}, {})
     assert state.current == "bench" and state.bests == {"squat": 210}
+    assert state.floors() == {"bench": 130}
     assert state.misses_before == 1
     state = meet_state({"squat": [-200, -200, -200]}, {})  # bombed squat: nothing to condition on
     assert state.current == "bench" and state.bests == {} and state.misses_before == 3
@@ -128,6 +130,14 @@ def test_predictor_end_to_end():
         known={"squat": p.mean["squat"] + 20},
     )
     assert live.mean["bench"] > p.mean["bench"]  # a strong squat raises the bench estimate
+    floor = p.ranges[0.95]["squat"][1]  # a squat made above the old 95% range
+    above = predictor.predict(
+        None,
+        TargetMeet(sex="F", bodyweight=63.0, age=30.0, equipment="Raw"),
+        floors={"squat": floor},
+    )
+    assert above.ranges[0.95]["squat"][0] >= floor
+    assert above.mean["bench"] > p.mean["bench"]
 
 
 @pytest.mark.skipif(

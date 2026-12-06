@@ -1,9 +1,16 @@
 import math
 
+import numpy as np
 import pytest
 import torch
 
-from powerlifting_predictor.nn_model import LiftModel, nll, predict, total_distribution
+from powerlifting_predictor.nn_model import (
+    LiftModel,
+    nll,
+    predict,
+    sample_above,
+    total_distribution,
+)
 
 MEAN = torch.tensor([180.0, 115.0, 200.0])
 STD = torch.tensor([60.0, 45.0, 60.0])
@@ -208,3 +215,16 @@ def test_conditional_matches_condition(dist_name):
     assert torch.allclose(out["mean"], loc)
     assert torch.allclose(out["low"], loc - z * scale, rtol=1e-5)
     assert torch.allclose(out["high"], loc + z * scale, rtol=1e-5)
+
+
+@pytest.mark.parametrize("df", [float("inf"), 5.0])
+def test_sample_above_respects_floor_and_matches_untruncated_when_floor_is_low(df):
+    loc = np.array([100.0, 200.0])
+    cov = np.array([[25.0, 30.0], [30.0, 100.0]])  # correlation 0.6
+    rng = np.random.default_rng(0)
+    low = sample_above(loc, cov, df, 0, -1e9, 200_000, rng)  # no real truncation
+    assert low.mean(axis=0) == pytest.approx(loc, abs=0.1)
+    assert np.corrcoef(low.T)[0, 1] == pytest.approx(0.6, abs=0.01)
+    high = sample_above(loc, cov, df, 0, 110.0, 50_000, rng)  # 2 sd above the centre
+    assert high[:, 0].min() >= 110.0
+    assert high[:, 1].mean() > 200 + 0.6 * 10 * 2  # the correlated lift moves up too
