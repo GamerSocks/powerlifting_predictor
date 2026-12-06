@@ -60,13 +60,19 @@
   </main>
 
   <main id="about" class="width" hidden>
+    <h2>An estimate, not a promise</h2>
+    <p>On average, the predicted total is off by:</p>
+    <dl id="accuracy">
+      <div><dt>with past meets</dt><dd>21 kg</dd></div>
+      <div><dt>at a first meet</dt><dd>56 kg</dd></div>
+    </dl>
     <h2>What it does</h2>
     <p>It predicts a lifter's squat, bench, deadlift and total at a full-power meet from their past
       meets. “Predict meet” is for a future meet. “Live meet” updates the prediction after every
       attempt, and estimates the next attempt and the chance to make it.</p>
     <h2>How to read it</h2>
-    <p>The result should land inside the 80% range about 8 times out of 10. For lifters with past
-      meets, the predicted total is off by about 21 kg on average; for new lifters by about 56 kg.</p>
+    <p>The result should land inside the 80% range about 8 times out of 10, and inside the 50% range
+      about every second time.</p>
     <h2>What it can't know</h2>
     <p>The model sees only meet results, not training, injuries or weight cuts. It tends to
       underestimate exceptional lifters. The chance to make an attempt is learned from weights
@@ -86,6 +92,7 @@
         You may download a copy of the data at
         <a href="https://gitlab.com/openpowerlifting/opl-data">https://gitlab.com/openpowerlifting/opl-data</a>.</p>
       <p>Thank you to everyone who contributes to it. This site would not exist without you.</p>
+      <p><a href="https://github.com/GamerSocks/powerlifting_predictor">Source code on GitHub</a></p>
     </div>
   </footer>
   <script src="app.js"></script>
