@@ -14,6 +14,7 @@ with the missing ones filled from the lifter's last meet. Lifts already done at 
 
 import argparse
 import sys
+from copy import copy
 from dataclasses import dataclass, field, replace
 from functools import partial
 from types import SimpleNamespace
@@ -37,7 +38,12 @@ from powerlifting_predictor.attempts import (
     weight_model_path,
 )
 from powerlifting_predictor.baselines import MODELS_DIR, lgbm_inputs
-from powerlifting_predictor.clean import CLEAN_PARQUET, SINGLE_PARQUET
+from powerlifting_predictor.clean import (
+    CLEAN_PARQUET,
+    LIVE_CLEAN_PARQUET,
+    LIVE_SINGLE_PARQUET,
+    SINGLE_PARQUET,
+)
 from powerlifting_predictor.ensemble import COLUMNS, LIFTS, NEEDED_BY_LIGHTGBM
 from powerlifting_predictor.features import (
     DAYS_PER_YEAR,
@@ -56,6 +62,7 @@ from powerlifting_predictor.nn_model import (
 )
 from powerlifting_predictor.train import CHECKPOINT_DIR, RESULTS_DIR, calibrate, run_model
 
+History = tuple[pd.DataFrame, pd.DataFrame]  # full-power and single-lift meets (clean.py)
 LEVELS = (0.5, 0.8, 0.95)
 SAMPLES = 100_000  # draws for live predictions with a lift in progress
 DEFAULT_MODEL = "nn_studentt_seq"
@@ -181,7 +188,7 @@ class Predictor:
             r["lift"]: {"returning": float(r["returning"]), "new": float(r["new"])}
             for r in weights.to_dict("records")
         }
-        self._snapshot: tuple[pd.DataFrame, pd.DataFrame] | None = None
+        self._snapshot: tuple[list, History] | None = None  # file versions, data
         self.attempt_models = None
         if make_model_path().exists():
             self.attempt_models = (
@@ -191,10 +198,16 @@ class Predictor:
 
     # --- lifter history from the local snapshot ------------------------------------------
 
-    def snapshot(self) -> tuple[pd.DataFrame, pd.DataFrame]:
-        if self._snapshot is None:
-            self._snapshot = pd.read_parquet(CLEAN_PARQUET), pd.read_parquet(SINGLE_PARQUET)
-        return self._snapshot
+    def snapshot(self) -> History:
+        """Full-power and single-lift meets of all lifters: the refreshed data (refresh.py) if
+        there is any, else the training snapshot. Reloaded when the files change."""
+        paths = [LIVE_CLEAN_PARQUET, LIVE_SINGLE_PARQUET]
+        if not all(path.exists() for path in paths):
+            paths = [CLEAN_PARQUET, SINGLE_PARQUET]
+        version = [(path, path.stat().st_mtime_ns) for path in paths]
+        if self._snapshot is None or self._snapshot[0] != version:
+            self._snapshot = version, (pd.read_parquet(paths[0]), pd.read_parquet(paths[1]))
+        return self._snapshot[1]
 
     def find(self, name: str) -> list[str]:
         """Lifters called `name`, including people told apart by a '#N' suffix."""
@@ -203,7 +216,7 @@ class Predictor:
         query = name.casefold()
         return sorted(names[(key == query) | key.str.startswith(query + " #")].tolist())
 
-    def history(self, name: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    def history(self, name: str) -> History:
         sbd, single = self.snapshot()
         return (
             sbd[sbd["Name"] == name].reset_index(drop=True),
@@ -219,12 +232,14 @@ class Predictor:
         known: dict[str, float] | None = None,
         floors: dict[str, float] | None = None,
         bombed: list[str] | None = None,
+        history: History | None = None,
     ) -> Prediction:
         """Predict lifter `name` (None = new lifter) at `target`, given lifts already done
         (`known`) and, for the lift in progress, the heaviest attempt made so far (`floors`,
-        a lower bound on today's best of that lift)."""
+        a lower bound on today's best of that lift). `history` replaces the snapshot's meets
+        of this lifter (e.g. from an uploaded CSV)."""
         known = known or {}
-        dist, part, factor = self._distribution(name, target)
+        dist, part, factor = self._distribution(name, target, history)
         hidden = target.unknown()
         segment = "new" if part["n_prev"].iloc[0] == 0 else "returning"
 
@@ -310,20 +325,21 @@ class Predictor:
             known=known,
         )
 
-    def _distribution(self, name: str | None, target: TargetMeet):
+    def _distribution(self, name: str | None, target: TargetMeet, meets: History | None = None):
         """The network's joint lift distribution for the target meet (one row), the target
         example row and its interval calibration factor (tensor of one)."""
-        sbd, single = self.history(name) if name else self.history(NEW_LIFTER)
+        sbd, single = meets or self.history(name or NEW_LIFTER)
         examples, history = _build_frames(name or NEW_LIFTER, sbd, single, target)
         row = len(examples) - 1
         data = self.preprocessor.transform(examples)
-        self.meet_history.prepare(history, examples)
+        meet_history = copy(self.meet_history)  # prepare() changes it; requests may overlap
+        meet_history.prepare(history, examples)
         with torch.no_grad():
             dist, _ = run_model(
                 self.model,
                 data,
                 torch.tensor([row]),
-                self.meet_history,
+                meet_history,
                 self.args,
                 self.device,
                 partial(hide_groups, groups=target.unknown()),
@@ -339,18 +355,19 @@ class Predictor:
         attempts: dict[str, list[float]],
         known: dict[str, float] | None = None,
         declared: float | None = None,
+        history: History | None = None,
     ) -> "AttemptPrediction | None":
         """Weight of the lifter's next attempt and the chance to make it, given the attempts
         so far (kg, negative = missed; per lift in meet order) and best lifts known without
         attempts. Returns None when all three lifts are done. `declared` adds the chance at
-        that weight."""
+        that weight; `history` as in `predict`."""
         state = meet_state(attempts, known or {})
         if state.current is None:
             return None
         if self.attempt_models is None:
             raise ValueError("attempt models not trained (run powerlifting_predictor.attempts)")
         make, weights = self.attempt_models
-        dist, part, factor = self._distribution(name, target)
+        dist, part, factor = self._distribution(name, target, history)
         observed = [LIFTS.index(lift) for lift in state.bests]
         values = torch.tensor([list(state.bests.values())], dtype=torch.float32)
         with torch.no_grad():
@@ -432,13 +449,19 @@ def _unusual_weight_warning(declared: float | None, low: float, high: float) -> 
     )
 
 
+def _default_date(last_meet: pd.Timestamp | None) -> pd.Timestamp:
+    """Today, but always after the last meet."""
+    today = pd.Timestamp.today().normalize()
+    return today if last_meet is None else max(today, last_meet + pd.Timedelta(days=1))
+
+
 def fill_from_last_meet(target: TargetMeet, sbd: pd.DataFrame) -> TargetMeet:
     """`target` with unknown inputs taken from the lifter's last full-power meet (age grows
     with the time since; a missing date becomes today)."""
     if sbd.empty:
         return target
     last = sbd.iloc[-1]
-    date = target.date or pd.Timestamp.today().normalize()
+    date = target.date or _default_date(last["Date"])
     age, age_approx = target.age, target.age_approx
     if age is None:
         last_age = fill_age(sbd.iloc[[-1]]).iloc[0]  # exact age, else from the age class
@@ -468,9 +491,7 @@ def _build_frames(name, sbd, single, target):
     if sex is None:
         raise ValueError("sex is required for a lifter without history")
     last_date = sbd["Date"].max() if len(sbd) else None
-    date = target.date or max(
-        pd.Timestamp.today().normalize(), (last_date or pd.Timestamp(0)) + pd.Timedelta(days=1)
-    )
+    date = target.date or _default_date(last_date)
     if last_date is not None and date <= last_date:
         raise ValueError(f"the target meet must be after the last meet ({last_date.date()})")
     last = sbd.iloc[-1] if len(sbd) else None
@@ -485,8 +506,7 @@ def _build_frames(name, sbd, single, target):
         "Federation": target.federation or (last["Federation"] if last is not None else np.nan),
         "Country": target.country or np.nan,
     }
-    columns = sbd.columns if len(sbd) else pd.read_parquet(CLEAN_PARQUET).columns
-    target_row = pd.DataFrame([row]).reindex(columns=columns)
+    target_row = pd.DataFrame([row]).reindex(columns=sbd.columns)
     meets = pd.concat([sbd, target_row], ignore_index=True)
     meets = meets.astype({c: "category" for c in ["Sex", "Equipment", "Federation", "Country"]})
     meets["Tested"] = meets["Tested"].astype(bool)

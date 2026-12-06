@@ -66,6 +66,12 @@ def test_fill_from_last_meet_keeps_given_values_and_ages_the_lifter():
     assert not filled.age_approx
 
 
+def test_fill_from_last_meet_date_is_after_a_meet_today():
+    today = pd.Timestamp.today().normalize()
+    filled = fill_from_last_meet(TargetMeet(), _sbd().assign(Date=[_sbd()["Date"][0], today]))
+    assert filled.date == today + pd.Timedelta(days=1)
+
+
 def test_fill_from_last_meet_uses_the_age_class_when_age_is_missing():
     sbd = _sbd().assign(Age=np.nan, AgeClass=["18-19", "20-23"])
     filled = fill_from_last_meet(TargetMeet(date=pd.Timestamp("2026-01-01")), sbd)

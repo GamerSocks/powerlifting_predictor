@@ -17,6 +17,10 @@ RAW_CSV = Path("data/raw/openpowerlifting-2026-12-05/openpowerlifting-2026-12-05
 CLEAN_PARQUET = Path("data/processed/sbd_clean.parquet")
 SINGLE_PARQUET = CLEAN_PARQUET.with_name("single_clean.parquet")
 BOMBED_PARQUET = CLEAN_PARQUET.with_name("bombed_clean.parquet")
+# Refreshed data for predictions only (refresh.py). Kept apart from the files above, which
+# the trained models' examples and saved predictions are aligned to row by row.
+LIVE_CLEAN_PARQUET = Path("data/live/sbd_clean.parquet")
+LIVE_SINGLE_PARQUET = Path("data/live/single_clean.parquet")
 
 # The first three attempts of each lift (negative = failed, empty = not reported).
 # 4th attempts don't count toward the total and are left out.

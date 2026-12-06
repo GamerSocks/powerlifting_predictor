@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Powerlifting Predictor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="width">
+      <h1>Powerlifting Predictor</h1>
+      <nav><a href="#predict">Predict meet</a><a href="#live">Live meet</a><a href="#about">About</a></nav>
+    </div>
+  </header>
+
+  <main id="tool" class="width">
+    <form id="form" autocomplete="off">
+      <section>
+        <h2>Lifter</h2>
+        <div id="choose">
+          <input id="search" type="search" placeholder="Search by name" aria-label="Search lifter by name">
+          <ul id="matches"></ul>
+          <p class="hint">
+            Latest meet missing? <input id="csv" type="file" accept=".csv,text/csv"><label class="link" for="csv">Upload your OpenPowerlifting CSV</label>.<br>
+            No meets yet? <button type="button" class="link" id="new">Predict a new lifter</button>.
+          </p>
+        </div>
+        <p id="chosen" hidden><span id="chosen-text"></span> <button type="button" class="link" id="change">Change</button></p>
+        <fieldset id="new-fields" class="fields" hidden disabled>
+          <label>Sex <select id="sex"><option value="M">Male</option><option value="F">Female</option></select></label>
+          <label>Age <input id="age" type="number" min="5" max="100" step="any" inputmode="decimal"></label>
+        </fieldset>
+      </section>
+
+      <fieldset id="attempts" hidden disabled>
+        <h2>Attempts</h2>
+        <div id="grid"></div>
+        <p class="hint">Enter a weight, then tap below it: – to come, ✓ made, ✗ missed, or pass.</p>
+      </fieldset>
+
+      <section id="meet">
+        <h2>Meet</h2>
+        <div class="fields">
+          <label>Date <input id="date" type="date"></label>
+          <label>Bodyweight (kg) <input id="bodyweight" type="number" min="30" max="300" step="any" inputmode="decimal"></label>
+          <label>Equipment <select id="equipment"><option value="">Unknown</option><option>Raw</option><option>Wraps</option><option>Single-ply</option></select></label>
+          <label>Drug tested <select id="tested"><option value="">Unknown</option><option value="true">Yes</option><option value="false">No</option></select></label>
+          <label>Federation <input id="federation" list="federations"></label>
+          <datalist id="federations"></datalist>
+        </div>
+      </section>
+    </form>
+
+    <div id="result">
+      <p id="error" role="alert"></p>
+      <div id="output" aria-live="polite"></div>
+    </div>
+  </main>
+
+  <main id="about" class="width" hidden>
+    <h2>What it does</h2>
+    <p>It predicts a lifter's squat, bench, deadlift and total at a full-power meet from their past
+      meets. “Predict meet” is for a future meet. “Live meet” updates the prediction after every
+      attempt, and estimates the next attempt and the chance to make it.</p>
+    <h2>How to read it</h2>
+    <p>The result should land inside the 80% range about 8 times out of 10. For lifters with past
+      meets, the predicted total is off by about 21 kg on average; for new lifters by about 56 kg.</p>
+    <h2>What it can't know</h2>
+    <p>The model sees only meet results, not training, injuries or weight cuts. It tends to
+      underestimate exceptional lifters. The chance to make an attempt is learned from weights
+      lifters really chose, so it is too optimistic for unusually heavy ones.</p>
+    <h2>Data</h2>
+    <p>This page uses data from the OpenPowerlifting project,
+      <a href="https://www.openpowerlifting.org">https://www.openpowerlifting.org</a>, with meets up
+      to <span id="data-until">–</span>. It is not affiliated with OpenPowerlifting. If your latest
+      meet is missing, choose “Download CSV” on your lifter page there and upload the file here. It
+      is used for your prediction and not stored.</p>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
