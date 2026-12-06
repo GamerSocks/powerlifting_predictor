@@ -87,6 +87,15 @@ Attempts are recorded for about 63% of full-power results in scope (87% since 20
 - **Never from the target meet** (that would leak the answer). 4th attempts (<1%), openers/jump sizes and attempt patterns are deliberately left out.
 - Keep the current results for a before/after comparison, like `results/before_single_lift/`.
 
+## Later goal: live predictions during a meet
+
+After the attempt features and the prediction command:
+1. **Update the remaining lifts as the meet goes on:** condition the joint lift distribution (multivariate normal/Student-t) on lifts already done, e.g. the actual squat sharpens the bench, deadlift and total predictions. No retraining needed.
+2. **Chance to make an attempt:** a new model trained on all recorded attempts (made/missed). Inputs: the pre-meet prediction for that lift (centre and spread), the attempt weight relative to it, the attempt number, and the attempts so far in this meet. Our distribution already gives a rough baseline, P(today's max ≥ weight).
+3. **Next attempt weight:** predict the next declared weight (jump size) from the attempts so far and the lifter's history.
+
+Caveats: only final attempt weights are recorded (not changes before the attempt), and about 37% of meets have no attempt data.
+
 ## Results (test split, MAE in kg; full tables in `results/*.csv`)
 
 With single-lift history (LightGBM, sequence model, ensemble):
