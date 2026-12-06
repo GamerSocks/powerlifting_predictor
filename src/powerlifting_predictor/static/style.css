@@ -1,8 +1,8 @@
 :root { --ink: #17181a; --soft: #5d6166; --line: #d5d7da; --plate: #ffd100; --made: #cfe9d3; --missed: #f6cfcf; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; color: var(--ink); background: #fff; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
-.width { max-width: 1040px; margin: 0 auto; padding: 0 1.25rem; }
+body { display: flex; flex-direction: column; min-height: 100vh; margin: 0; color: var(--ink); background: #fff; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+.width { width: 100%; max-width: 1040px; margin: 0 auto; padding: 0 1.25rem; }
 h1, h2, p { margin: 0; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 :focus-visible, input[type=file]:focus-visible + label { outline: 3px solid var(--plate); outline-offset: 1px; box-shadow: 0 0 0 1px var(--ink); }
@@ -62,6 +62,11 @@ th:first-child, td:first-child { padding-left: 0; text-align: left; }
 #about { padding-top: 2rem; padding-bottom: 3rem; }
 #about p { max-width: 42rem; }
 #about p + h2 { margin-top: 1.5rem; }
+
+#about p + p { margin-top: .75rem; }
+
+footer { margin-top: auto; padding: 1rem 0 1.25rem; border-top: 1px solid var(--line); color: var(--soft); font-size: .88rem; }
+footer a { overflow-wrap: anywhere; }
 
 @media (max-width: 760px) {
   #tool { grid-template-columns: minmax(0, 1fr); }

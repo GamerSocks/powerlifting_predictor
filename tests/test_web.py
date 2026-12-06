@@ -123,7 +123,9 @@ def client():
 
 @needs_models
 def test_page_search_and_info(client):
-    assert "Powerlifting Predictor" in client.get("/").text
+    page = client.get("/").text
+    assert "Powerlifting Predictor" in page
+    assert "This page uses data from the OpenPowerlifting project" in page  # attribution
     assert client.get("/app.js").status_code == 200
     assert "IPF" in client.get("/api/info").json()["federations"]
     assert client.get("/api/lifters", params={"q": "ja"}).json() == []  # too short
