@@ -16,6 +16,8 @@ from matplotlib.ticker import MaxNLocator
 
 RESULTS_DIR = Path("results")
 PLOTS_DIR = RESULTS_DIR / "plots"
+# Results from before single-lift meets joined the history, for the improvement plot.
+BEFORE_SINGLE_LIFT_DIR = RESULTS_DIR / "before_single_lift"
 # Neural models and the ensemble (all have interval and hidden-input results).
 NN_MODELS = [
     "nn_normal",
@@ -57,15 +59,15 @@ plt.rcParams.update(
 )
 
 
-def load_results() -> pd.DataFrame:
+def load_results(directory: Path = RESULTS_DIR) -> pd.DataFrame:
     """All evaluation tables in one frame; baselines count as the all_inputs scenario."""
     frames = []
-    baselines = RESULTS_DIR / "baselines.csv"
+    baselines = directory / "baselines.csv"
     if baselines.exists():
         df = pd.read_csv(baselines).rename(columns={"baseline": "model"})
         frames.append(df.assign(scenario="all_inputs"))
     for name in NN_MODELS:
-        path = RESULTS_DIR / f"{name}.csv"
+        path = directory / f"{name}.csv"
         if path.exists():
             frames.append(pd.read_csv(path))
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
@@ -216,6 +218,39 @@ def plot_hidden_inputs(results: pd.DataFrame) -> None:
     save(fig, "hidden_inputs")
 
 
+def plot_improvement(before: pd.DataFrame, after: pd.DataFrame) -> None:
+    """Change in test MAE (after - before) per model, target and lifter segment."""
+    keys = ["model", "target", "segment"]
+    pick = lambda d: d[(d.split == "test") & (d.scenario == "all_inputs")].set_index(keys).mae  # noqa: E731
+    change = (pick(after) - pick(before)).dropna()
+    # Models retrained with single-lift history ("last" is unaffected; lightgbm_sum is total-only).
+    retrained = ["lightgbm", "nn_studentt_seq", "ensemble_nn_studentt_seq"]
+    models = [m for m in retrained if m in change.index.get_level_values("model")]
+    if not models:
+        print("  skipped improvement (no models with before and after results)")
+        return
+    segments = ["all", "returning", "new"]
+    fig, axes = panel_grid(len(TARGETS), 7, 3.4)
+    for ax, target in zip(axes, TARGETS, strict=True):
+        series = {m: [change.get((m, target, seg), np.nan) for seg in segments] for m in models}
+        colors = [COLORS[MODELS.index(m)] for m in models]
+        grouped_bars(ax, [f"{s} lifters" for s in segments], series, colors, "{:+.2f}".format)
+        ax.axhline(0, color=TEXT, lw=1)
+        ax.set(title=target, ylabel="change in MAE (kg)")
+        ax.title.set_ha("left")
+        ax.title.set_x(0)
+    fig.suptitle(
+        "Effect of single-lift history: change in test MAE (negative = better)",
+        x=0.01,
+        ha="left",
+        color=TEXT,
+        y=1.06,
+    )
+    fig.tight_layout()
+    model_legend(fig, models)
+    save(fig, "improvement_single_lift")
+
+
 def main() -> None:
     print(f"Writing plots to {PLOTS_DIR} ...", flush=True)
     plot_learning_curves()
@@ -226,6 +261,8 @@ def main() -> None:
     plot_mae(results)
     plot_coverage(results)
     plot_hidden_inputs(results)
+    if BEFORE_SINGLE_LIFT_DIR.exists():
+        plot_improvement(load_results(BEFORE_SINGLE_LIFT_DIR), results)
 
 
 if __name__ == "__main__":
