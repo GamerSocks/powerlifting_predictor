@@ -18,6 +18,7 @@ dist/
 .venv/
 venv/
 .env
+.env.*
 
 # Tooling caches
 .ruff_cache/
@@ -28,3 +29,7 @@ htmlcov/
 # Jupyter
 .ipynb_checkpoints/
 results/plots/
+
+# Local agent settings and notes
+.claude/
+CLAUDE.local.md
