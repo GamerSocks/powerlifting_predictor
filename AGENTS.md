@@ -78,6 +78,15 @@ uv run python -m powerlifting_predictor.plots      # PNGs from results/*.csv int
   - Every lifter's first meet is also a new-lifter example; about half the lifters have only one meet.
 - **Baselines first:** "last total", "last total plus average progression", and LightGBM. The neural model has to beat them.
 
+## Planned: attempt features (agreed, not yet implemented)
+
+Attempts are recorded for about 63% of full-power results in scope (87% since 2020). The best lift is a censored measure of capacity: after 3/3 the true maximum may be higher, and a missed heavier attempt (35–52% of results, median 5% above the best) bounds it from above.
+
+- **History steps (sequence model)**, per lift and past meet (full-power and single-lift): attempts made (0–3, standardised), missed-above gap = (heaviest missed attempt − best) / best (0 if none), and an attempts-known flag (so unknown isn't read as 3/3).
+- **LightGBM summary features:** the same values from the previous meet, so the ensemble stays fair.
+- **Never from the target meet** (that would leak the answer). 4th attempts (<1%), openers/jump sizes and attempt patterns are deliberately left out.
+- Keep the current results for a before/after comparison, like `results/before_single_lift/`.
+
 ## Results (test split, MAE in kg; full tables in `results/*.csv`)
 
 With single-lift history (LightGBM, sequence model, ensemble):
