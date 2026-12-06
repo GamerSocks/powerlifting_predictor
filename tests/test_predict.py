@@ -62,6 +62,15 @@ def test_fill_from_last_meet_keeps_given_values_and_ages_the_lifter():
     assert filled.age == pytest.approx(22.0, abs=0.01)  # one year after the last meet
     assert filled.unknown() == []
     assert fill_from_last_meet(target, _sbd().iloc[:0]) is target  # no history: unchanged
+    assert not filled.age_approx
+
+
+def test_fill_from_last_meet_uses_the_age_class_when_age_is_missing():
+    sbd = _sbd().assign(Age=np.nan, AgeClass=["18-19", "20-23"])
+    filled = fill_from_last_meet(TargetMeet(date=pd.Timestamp("2026-01-01")), sbd)
+    assert filled.age == pytest.approx(21.5 + 1.0, abs=0.01) and filled.age_approx
+    examples, _ = _build_frames("A", sbd, _single(), filled)
+    assert examples["AgeApprox"].iloc[-1] == 1.0
 
 
 def test_build_frames_puts_the_target_meet_last_with_history():
@@ -90,6 +99,7 @@ def test_meet_state_finds_the_next_lift_and_finished_bests():
     assert state.misses_before == 1
     state = meet_state({"squat": [-200, -200, -200]}, {})  # bombed squat: nothing to condition on
     assert state.current == "bench" and state.bests == {} and state.misses_before == 3
+    assert state.bombed == ["squat"]
     state = meet_state({"bench": [130, 135, 140]}, {"squat": 210.0})
     assert state.current == "deadlift" and state.bests == {"squat": 210.0, "bench": 140}
     assert np.isnan(state.misses_before)  # squat misses unknown

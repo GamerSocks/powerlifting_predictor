@@ -39,7 +39,12 @@ from powerlifting_predictor.attempts import (
 from powerlifting_predictor.baselines import MODELS_DIR, lgbm_inputs
 from powerlifting_predictor.clean import CLEAN_PARQUET, SINGLE_PARQUET
 from powerlifting_predictor.ensemble import COLUMNS, LIFTS, NEEDED_BY_LIGHTGBM
-from powerlifting_predictor.features import DAYS_PER_YEAR, build_examples, build_history
+from powerlifting_predictor.features import (
+    DAYS_PER_YEAR,
+    build_examples,
+    build_history,
+    fill_age,
+)
 from powerlifting_predictor.nn_data import hide_groups
 from powerlifting_predictor.nn_model import (
     LiftModel,
@@ -79,6 +84,7 @@ class TargetMeet:
     tested: bool | None = None
     federation: str | None = None
     country: str | None = None
+    age_approx: bool = False  # age estimated from an age class (as in training's AgeApprox)
 
     def unknown(self) -> list[str]:
         return [name for name in OPTIONAL if getattr(self, name) is None]
@@ -91,6 +97,9 @@ class Prediction:
     mean: dict[str, float]  # squat, bench, deadlift, total (kg)
     ranges: dict[float, dict[str, tuple[float, float]]]  # level -> lift -> (low, high)
     known: dict[str, float] = field(default_factory=dict)  # lifts already done (live mode)
+    # Lifts bombed at this meet (three misses): no total. The other lifts are still predicted;
+    # a bombed lift is not conditioned on.
+    bombed: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -109,6 +118,7 @@ class MeetState:
     bests: dict[str, float]  # best of each finished lift with a made attempt (for conditioning)
     misses_before: float  # misses in finished lifts (NaN if any finished lift lacks attempts)
     floor: float | None = None  # heaviest made attempt so far in the current lift
+    bombed: list[str] = field(default_factory=list)  # finished lifts without a made attempt
 
     def floors(self) -> dict[str, float]:
         """Lower bound on today's best of the lift in progress, if any attempt was made."""
@@ -119,6 +129,7 @@ def meet_state(attempts: dict[str, list[float]], known: dict[str, float]) -> Mee
     """Where the lifter is in the meet. Lifts are done in the order squat, bench, deadlift; a
     lift is finished after three attempts or when its best is given in `known`."""
     bests: dict[str, float] = {}
+    bombed: list[str] = []
     misses = 0.0
     for lift in LIFTS:
         done = attempts.get(lift, [])
@@ -133,14 +144,16 @@ def meet_state(attempts: dict[str, list[float]], known: dict[str, float]) -> Mee
             made = [w for w in done if w > 0]
             if made:
                 bests[lift] = max(made)
+            else:
+                bombed.append(lift)
             misses += sum(w < 0 for w in done)
         else:
             later = [other for other in LIFTS[LIFTS.index(lift) + 1 :] if attempts.get(other)]
             if later or any(other in known for other in LIFTS[LIFTS.index(lift) + 1 :]):
                 raise ValueError(f"{lift} is not finished, but a later lift has results")
             floor = max((w for w in done if w > 0), default=None)
-            return MeetState(lift, bests, misses, floor)
-    return MeetState(None, bests, misses)
+            return MeetState(lift, bests, misses, floor, bombed)
+    return MeetState(None, bests, misses, None, bombed)
 
 
 class Predictor:
@@ -201,6 +214,7 @@ class Predictor:
         target: TargetMeet,
         known: dict[str, float] | None = None,
         floors: dict[str, float] | None = None,
+        bombed: list[str] | None = None,
     ) -> Prediction:
         """Predict lifter `name` (None = new lifter) at `target`, given lifts already done
         (`known`) and, for the lift in progress, the heaviest attempt made so far (`floors`,
@@ -212,7 +226,8 @@ class Predictor:
 
         observed = [LIFTS.index(lift) for lift in known]
         if floors:
-            return self._predict_above(dist, factor, target, known, floors)
+            prediction = self._predict_above(dist, factor, target, known, floors)
+            return replace(prediction, bombed=list(bombed or []))
         per_level = {}
         for level in LEVELS:
             if known:
@@ -252,6 +267,7 @@ class Predictor:
             mean={col: float(mean[j]) for j, col in enumerate(COLUMNS)},
             ranges=ranges,
             known=known,
+            bombed=list(bombed or []),
         )
 
     def _predict_above(self, dist, factor, target, known, floors) -> Prediction:
@@ -403,12 +419,16 @@ def fill_from_last_meet(target: TargetMeet, sbd: pd.DataFrame) -> TargetMeet:
         return target
     last = sbd.iloc[-1]
     date = target.date or pd.Timestamp.today().normalize()
-    age = target.age
-    if age is None and pd.notna(last["Age"]):
-        age = float(last["Age"]) + (date - last["Date"]).days / DAYS_PER_YEAR
+    age, age_approx = target.age, target.age_approx
+    if age is None:
+        last_age = fill_age(sbd.iloc[[-1]]).iloc[0]  # exact age, else from the age class
+        if pd.notna(last_age["Age"]):
+            age = float(last_age["Age"]) + (date - last["Date"]).days / DAYS_PER_YEAR
+            age_approx = bool(last_age["AgeApprox"])
     return replace(
         target,
         date=date,
+        age_approx=age_approx,
         bodyweight=target.bodyweight or float(last["BodyweightKg"]),
         age=age,
         equipment=target.equipment or str(last["Equipment"]),
@@ -451,7 +471,10 @@ def _build_frames(name, sbd, single, target):
     meets = meets.astype({c: "category" for c in ["Sex", "Equipment", "Federation", "Country"]})
     meets["Tested"] = meets["Tested"].astype(bool)
     history = build_history(sbd, single)
-    return build_examples(meets, history), history
+    examples = build_examples(meets, history)
+    if target.age_approx and target.age is not None:
+        examples.loc[examples.index[-1], "AgeApprox"] = 1.0
+    return examples, history
 
 
 # --- command line ------------------------------------------------------------------------
@@ -472,6 +495,12 @@ def _format(prediction: Prediction) -> str:
         f"{'':10}{'centre':>8}  " + "  ".join(f"{int(lv * 100)}% range".rjust(17) for lv in LEVELS)
     )
     for col in COLUMNS:
+        if col in prediction.bombed:
+            lines.append(f"{col:10}{'bombed':>8}  (no made attempt)")
+            continue
+        if col == "total" and prediction.bombed:
+            lines.append(f"{col:10}{'none':>8}  (bombed out; lifts above are still predicted)")
+            continue
         if col in prediction.known:
             lines.append(f"{col:10}{prediction.known[col]:8.1f}  (known)")
             continue
@@ -570,7 +599,7 @@ def main() -> None:
         runs.append(("Missing inputs filled from the last meet", filled))
     for label, meet in runs:
         try:
-            prediction = predictor.predict(name, meet, known_lifts, state.floors())
+            prediction = predictor.predict(name, meet, known_lifts, state.floors(), state.bombed)
         except ValueError as error:  # e.g. missing sex, or a date before the last meet
             sys.exit(f"Cannot predict: {error}")
         print(f"\n=== {label}")
