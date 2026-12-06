@@ -6,7 +6,7 @@ This file provides guidance to agents when working with code in this repository.
 
 Predict a lifter's future powerlifting total from OpenPowerlifting data (see README.md). MIT licensed.
 
-**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented and trained. The sequence model (GRU over past meets) is trained and is the best model so far (`nn_studentt_seq`). The ensemble of it with LightGBM (`ensemble.py`) is slightly better still when all inputs are known. Single-lift meets have been added to the history (22% of examples gain extra history) but the models are not yet retrained on it; results below are from before. Old sequence-model checkpoints are incompatible (step features changed): retrain before running the ensemble. Later: attempts as inputs, and an inference/prediction command. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
+**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented and trained. The sequence model (GRU over past meets) is trained and is the best model so far (`nn_studentt_seq`). The ensemble of it with LightGBM (`ensemble.py`) is slightly better still when all inputs are known. Single-lift meets are part of the history (22% of examples gain extra history), and LightGBM, the sequence model and the ensemble are retrained on it. `nn_normal`, `nn_studentt` and `nn_studentt_seq_big` results are still from before single-lift history. Next: attempts as inputs, or an inference/prediction command. Later: attempts as inputs, and an inference/prediction command. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
 
 - `clean.py`: raw CSV → `data/processed/sbd_clean.parquet` (one row per lifter per full-power meet, sorted by `Name`, `Date`) and `data/processed/single_clean.parquet` (single-lift meets: bench-only, deadlift-only, bench+deadlift, …). Single-lift meets use the same scope filters, keep only lifters who also have full-power meets, require each lift of the event to be at least 20 kg, and drop results on the same day as one of the lifter's full-power meets.
 - `splits.py`: `assign_split(df)` labels each row (a prediction target) as `train`, `val` or `test`.
@@ -80,14 +80,29 @@ uv run python -m powerlifting_predictor.plots      # PNGs from results/*.csv int
 
 ## Results (test split, MAE in kg; full tables in `results/*.csv`)
 
-| Target | Last result | LightGBM | NN Gaussian | NN Student-t | NN Student-t + sequence | Ensemble (sequence + LightGBM) |
-|---|---|---|---|---|---|---|
-| Squat | 20.3 | 14.7 | 14.9 | 14.8 | 14.5 | **14.4** |
-| Bench | 12.4 | 9.1 | 9.1 | 9.0 | 8.9 | **8.9** |
-| Deadlift | 19.4 | 14.5 | 14.6 | 14.5 | 14.3 | **14.3** |
-| Total | 47.7 | 33.0 (sum of lift models: 32.8) | 33.2 | 33.0 | 32.5 | **32.3** |
-| Total, returning lifters | 30.9 | 21.9 (sum: 21.6) | 21.9 | 21.6 | 21.0 | **21.0** |
-| Total, new lifters | 86.0 | 58.1 (sum: 58.0) | 58.9 | 59.0 | 58.6 | **58.0** |
+With single-lift history (LightGBM, sequence model, ensemble):
+
+| Target | Last result | LightGBM | NN Student-t + sequence | Ensemble (sequence + LightGBM) |
+|---|---|---|---|---|
+| Squat | 20.3 | 14.7 | 14.4 | **14.3** |
+| Bench | 12.4 | 8.9 | 8.7 | **8.7** |
+| Deadlift | 19.4 | 14.4 | 14.2 | **14.1** |
+| Total | 47.7 | 32.7 | 32.1 | **31.9** |
+| Total, returning lifters | 30.9 | 21.9 | 20.9 | **20.8** |
+| Total, new lifters | 86.0 | 57.4 | 57.5 | **57.1** |
+
+- **Single-lift history helped,** mostly for new lifters (no earlier full-power meet, but 7.6% of them have single-lift meets) and the bench: sequence-model total 32.51 → 32.07 (new lifters 58.63 → 57.46, returning 21.02 → 20.91), bench 8.90 → 8.68. LightGBM 32.96 → 32.69. The ensemble network weights for new lifters rose to 0.40–0.55. Coverage unchanged (82%, new lifters 77%). The sequence model converged (`--resume` for 5 more epochs found no improvement).
+
+Before single-lift history:
+
+| Target | LightGBM | NN Gaussian | NN Student-t | NN Student-t + sequence | Ensemble |
+|---|---|---|---|---|---|
+| Squat | 14.7 | 14.9 | 14.8 | 14.5 | 14.4 |
+| Bench | 9.1 | 9.1 | 9.0 | 8.9 | 8.9 |
+| Deadlift | 14.5 | 14.6 | 14.5 | 14.3 | 14.3 |
+| Total | 33.0 (sum of lift models: 32.8) | 33.2 | 33.0 | 32.5 | 32.3 |
+| Total, returning lifters | 21.9 (sum: 21.6) | 21.9 | 21.6 | 21.0 | 21.0 |
+| Total, new lifters | 58.1 (sum: 58.0) | 58.9 | 59.0 | 58.6 | 58.0 |
 
 - **Ensemble** (all inputs known): best on every row, but only slightly (total 32.27 vs 32.51 for the sequence model). Network weights chosen on val: 0.80 for returning lifters, 0.15–0.25 for new lifters (LightGBM is slightly better there). 80% coverage unchanged (82%, new lifters 77%). With equipment, federation, tested, bodyweight or the date unknown, it falls back to the network.
 - **Sequence model** (GRU over the last 16 meets): about 3–4% better than LightGBM and the summary-feature NN for returning lifters, on every lift and on both val and test. No gain for new lifters, as expected. It converged (learning rate down to 6e-5), with no overfitting (eval-mode NLL: train 11.84, val 11.60, test 11.51). ν is about 6.1, and its 80% ranges cover 82% (new lifters 77%). It is the best model so far.
