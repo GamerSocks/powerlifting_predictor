@@ -27,6 +27,7 @@ results/attempts.csv (metrics vs baselines on test) and results/attempts_calibra
 """
 
 import argparse
+import itertools
 
 import lightgbm as lgb
 import numpy as np
@@ -220,9 +221,11 @@ def lift_predictions(loaded, df: pd.DataFrame, rows: np.ndarray, device):
         factor = factors[idx].to(device)
         for i in range(3):
             done = torch.isfinite(bests[idx][:, :i])  # earlier lifts with a made attempt
-            for pattern in torch.unique(done, dim=0):
-                sel = (done == pattern).all(dim=1)
-                observed = [j for j in range(i) if pattern[j]]
+            for pattern in itertools.product([False, True], repeat=i):  # at most 4 patterns
+                sel = (done == torch.tensor(pattern, dtype=torch.bool)).all(dim=1)
+                if not sel.any():
+                    continue
+                observed = [j for j, finished in enumerate(pattern) if finished]
                 values = bests[idx][sel][:, observed].to(device)
                 sub = _select(dist, sel.to(device))
                 mean, scale, nu = conditional(sub, observed, values, factor[sel.to(device)])
