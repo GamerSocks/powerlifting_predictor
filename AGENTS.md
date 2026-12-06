@@ -6,7 +6,7 @@ This file provides guidance to agents when working with code in this repository.
 
 Predict a lifter's future powerlifting total from OpenPowerlifting data (see README.md). MIT licensed.
 
-**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented and trained. The sequence model (GRU over past meets) is trained and is the best model so far (`nn_studentt_seq`). The ensemble of it with LightGBM (`ensemble.py`) is slightly better still when all inputs are known. Single-lift meets are part of the history (22% of examples gain extra history), and LightGBM, the sequence model and the ensemble are retrained on it. Attempt features are added and trained, with little effect (see below). `nn_normal`, `nn_studentt` and `nn_studentt_seq_big` results are still from before single-lift history. Attempt features are kept in both models (decision: returning lifters matter most, and they gain slightly; the small cost for new lifters is accepted). Next: an inference/prediction command. Later: attempts as inputs, and an inference/prediction command. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
+**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented and trained. The sequence model (GRU over past meets) is trained and is the best model so far (`nn_studentt_seq`). The ensemble of it with LightGBM (`ensemble.py`) is slightly better still when all inputs are known. Single-lift meets are part of the history (22% of examples gain extra history), and LightGBM, the sequence model and the ensemble are retrained on it. Attempt features are added and trained, with little effect (see below). `nn_normal`, `nn_studentt` and `nn_studentt_seq_big` results are still from before single-lift history. Attempt features are kept in both models (decision: returning lifters matter most, and they gain slightly; the small cost for new lifters is accepted). Calendar year, the age fallback and per-segment interval calibration are in and trained (see Results). Next: an inference/prediction command. Later: attempts as inputs, and an inference/prediction command. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
 
 - `clean.py`: raw CSV → `data/processed/sbd_clean.parquet` (one row per lifter per full-power meet, sorted by `Name`, `Date`) and `data/processed/single_clean.parquet` (single-lift meets: bench-only, deadlift-only, bench+deadlift, …). Single-lift meets use the same scope filters, keep only lifters who also have full-power meets, require each lift of the event to be at least 20 kg, and drop results on the same day as one of the lifter's full-power meets.
 - `splits.py`: `assign_split(df)` labels each row (a prediction target) as `train`, `val` or `test`.
@@ -101,7 +101,21 @@ Caveats: only final attempt weights are recorded (not changes before the attempt
 
 ## Results (test split, MAE in kg; full tables in `results/*.csv`)
 
-With single-lift history (LightGBM, sequence model, ensemble):
+Current models (single-lift history, attempt features, calendar year, age fallback, calibrated intervals):
+
+| Target | LightGBM | NN Student-t + sequence | Ensemble (sequence + LightGBM) |
+|---|---|---|---|
+| Squat | 14.6 | 14.2 | **14.2** |
+| Bench | 8.8 | 8.5 | **8.5** |
+| Deadlift | 14.2 | 14.0 | **13.9** |
+| Total | 32.6 | 31.6 | **31.5** |
+| Total, returning lifters | 21.9 | 20.6 | **20.6** |
+| Total, new lifters | 56.9 | 56.6 | **56.3** |
+
+- **Year and age fallback** (vs. the attempt-feature models; same direction on val): sequence model total −0.57 kg (new lifters −1.20, returning −0.30), every lift better; ensemble 31.93 → 31.49. LightGBM: new lifters −0.52 but returning +0.18 (on val too), so the ensemble now leans more on the network (network weight 0.85–0.90 returning, 0.45–0.70 new). Hidden-input scenarios improved too (e.g. no bodyweight 37.5 → 36.9). Sequence model best val NLL 11.546 → 11.508 (epoch 39 of 40, learning rate 6e-5).
+- **Calibration** (factors fitted on val: returning 0.92, i.e. 8% narrower; new 1.02): test coverage of the total is now 80.1% for returning and 78.3% for new lifters (79.6% overall), lifts 78–81%. Returning lifters' ranges are narrower and honest; new lifters still slightly under 80% on test because val and test differ a little.
+
+Before year/age, with single-lift history (LightGBM, sequence model, ensemble):
 
 | Target | Last result | LightGBM | NN Student-t + sequence | Ensemble (sequence + LightGBM) |
 |---|---|---|---|---|
