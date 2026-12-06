@@ -11,17 +11,17 @@
   <header>
     <div class="width">
       <h1>Powerlifting Predictor <span id="lights" role="img" aria-label="Three white lights" hidden><i></i><i></i><i></i></span></h1>
-      <nav><a href="#predict">Predict meet</a><a href="#live">Live meet</a><a href="#about">About</a></nav>
+      <nav><a href="#predict">Predict meet</a><a href="#live">Live meet</a><a href="#create">Create meet</a><a href="#about">About</a></nav>
     </div>
   </header>
 
-  <main id="tool" class="width">
+  <main id="tool" class="width columns">
     <form id="form" autocomplete="off">
       <section>
         <h2>Lifter</h2>
         <div id="choose">
           <input id="search" type="search" placeholder="Search by name" aria-label="Search lifter by name">
-          <ul id="matches"></ul>
+          <ul id="matches" class="matches"></ul>
           <p class="hint">
             Latest meet missing? <input id="csv" type="file" accept=".csv,text/csv"><label class="link" for="csv">Upload your OpenPowerlifting CSV</label>.<br>
             No meets yet? <button type="button" class="link" id="new">Predict a new lifter</button>.
@@ -54,9 +54,48 @@
     </form>
 
     <div id="result">
-      <p id="error" role="alert"></p>
-      <div id="output" aria-live="polite"></div>
-      <p id="limits"><a href="#about">Accuracy and limitations</a></p>
+      <p id="error" class="error" role="alert"></p>
+      <div id="output" class="output" aria-live="polite"></div>
+      <p class="limits"><a href="#about">Accuracy and limitations</a></p>
+    </div>
+  </main>
+
+  <main id="create" class="width columns" hidden>
+    <form id="create-form" autocomplete="off">
+      <section>
+        <h2>Add lifters</h2>
+        <input id="entry-search" type="search" placeholder="Search by name" aria-label="Search lifter to add by name">
+        <ul id="entry-matches" class="matches"></ul>
+        <p class="hint">No meets yet? <button type="button" class="link" id="entry-new">Add a new lifter</button>.</p>
+        <fieldset id="entry-fields" class="fields" hidden disabled>
+          <label>Name <input id="entry-name" maxlength="80"></label>
+          <label>Sex <select id="entry-sex"><option value="M">Male</option><option value="F">Female</option></select></label>
+          <label>Weight class <select id="entry-class"></select></label>
+          <button type="button" id="entry-add">Add</button>
+        </fieldset>
+      </section>
+
+      <section id="entries-section" hidden>
+        <h2 id="entries-title"></h2>
+        <ul id="entries"></ul>
+        <p class="hint"><button type="button" class="link" id="entries-clear">Remove all</button></p>
+      </section>
+
+      <section>
+        <h2>Meet</h2>
+        <div class="fields">
+          <label>Date <input id="create-date" type="date" required></label>
+          <label>Equipment <select id="create-equipment"><option>Raw</option><option>Wraps</option><option>Single-ply</option></select></label>
+          <label>Drug tested <select id="create-tested"><option value="true">Yes</option><option value="false">No</option></select></label>
+          <label>Federation <input id="create-federation" list="federations" placeholder="Unknown"></label>
+        </div>
+      </section>
+    </form>
+
+    <div>
+      <p id="create-error" class="error" role="alert"></p>
+      <div id="ranking" class="output" aria-live="polite"></div>
+      <p class="limits"><a href="#about">Accuracy and limitations</a></p>
     </div>
   </main>
 
@@ -72,6 +111,9 @@
     <p>It predicts a lifter's squat, bench, deadlift and total at a full-power meet from their past
       meets. “Predict meet” is for a future meet. “Live meet” updates the prediction after every
       attempt, and estimates the next attempt and the chance to make it.</p>
+    <p>“Create meet” ranks any lifters you choose, per weight class and by Dots. It uses only their
+      meets before the date of the meet, and their last bodyweight, adjusted to fit the class. The
+      list of lifters is saved in your browser.</p>
     <h2>How to read it</h2>
     <p>The result should land inside the 80% range about 8 times out of 10, and inside the 50% range
       about every second time.</p>

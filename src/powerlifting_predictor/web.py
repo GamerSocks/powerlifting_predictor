@@ -1,5 +1,5 @@
-"""Local website: predict a meet, or follow one live. A thin JSON API around `Predictor` plus
-one static page (static/). Run as:
+"""Local website: predict a meet, follow one live, or create one and rank its lifters. A thin
+JSON API around `Predictor` plus one static page (static/). Run as:
 
     uv run python -m powerlifting_predictor.web      # then open http://localhost:8000
 
@@ -28,6 +28,7 @@ from pydantic import AfterValidator, BaseModel, Field
 
 from powerlifting_predictor.clean import COLUMNS, clean, clean_single
 from powerlifting_predictor.ensemble import COLUMNS as ROWS  # squat, bench, deadlift, total
+from powerlifting_predictor.meet import CLASSES, Entry, predict_entry, weight_class
 from powerlifting_predictor.predict import (
     History,
     Prediction,
@@ -83,6 +84,18 @@ class PredictRequest(BaseModel):
     next_weight: Weight | None = None
 
 
+class EntryRequest(BaseModel):
+    """One lifter of a created meet."""
+
+    name: str | None = None  # in the local data; None = new lifter
+    sex: Literal["M", "F"]
+    weight_class: str
+    date: dt.date
+    equipment: Literal["Raw", "Wraps", "Single-ply"]
+    tested: bool
+    federation: str | None = None
+
+
 def fold(names: pd.Series) -> pd.Series:
     """Names for searching: no case, no accents (Müller = muller)."""
     return names.str.normalize("NFKD").str.replace(r"[̀-ͯ]", "", regex=True).str.lower()
@@ -124,6 +137,7 @@ def summary(sbd: pd.DataFrame) -> dict:
         "date": str(last["Date"].date()),
         "total": float(last["TotalKg"]),
         "bodyweight": float(last["BodyweightKg"]),
+        "weight_class": weight_class(str(last["Sex"]), float(last["BodyweightKg"])),
         "equipment": str(last["Equipment"]),
         "tested": bool(last["Tested"]),
         "federation": str(last["Federation"]),
@@ -253,6 +267,7 @@ def info(request: Request) -> dict:
     return {
         "data_until": str(predictor.snapshot()[0]["Date"].max().date()),
         "federations": predictor.preprocessor.vocab["Federation"],
+        "classes": CLASSES,
     }
 
 
@@ -314,6 +329,30 @@ def predict(request: Request, body: PredictRequest) -> dict:
             "warning": attempt.warning,
         },
     }
+
+
+@app.post("/api/entry")
+def entry(request: Request, body: EntryRequest) -> Entry:
+    """Predict one lifter of a created meet; the page ranks them."""
+    predictor: Predictor = request.app.state.predictor
+    try:
+        history = predictor.history(body.name or "")
+        if body.name and history[0].empty:
+            raise ValueError(f"{body.name} is not in the data.")
+        sex = str(history[0]["Sex"].iloc[0]) if body.name else body.sex
+        if body.weight_class not in CLASSES[sex]:
+            raise ValueError("Unknown weight class.")
+        target = TargetMeet(
+            date=pd.Timestamp(body.date),
+            equipment=body.equipment,
+            tested=body.tested,
+            federation=known_federation(
+                body.federation, predictor.preprocessor.vocab["Federation"]
+            ),
+        )
+        return predict_entry(predictor, history, sex, body.weight_class, target)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
 
 
 app.mount("/", StaticFiles(directory=STATIC_DIR, html=True))

@@ -2,7 +2,8 @@
 
 Predicts a lifter's squat, bench, deadlift and total at their next meet from their
 [OpenPowerlifting](https://www.openpowerlifting.org) history. During a meet, it updates after every
-attempt and estimates the next attempt and the chance to make it.
+attempt and estimates the next attempt and the chance to make it. You can also create a meet with any
+lifters and see the predicted ranking per weight class and by Dots.
 
 ![Live meet page](docs/website.png)
 

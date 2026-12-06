@@ -190,3 +190,30 @@ def test_malformed_json_numbers_and_text_are_rejected(client):
     for content in ['{"sex": "F", "bodyweight": NaN}', '{"name": "\\ud800"}']:
         response = client.post("/api/predict", content=content)
         assert response.status_code == 422
+
+
+ENTRY = {"sex": "M", "weight_class": "83", "equipment": "Raw", "tested": True}
+
+
+@needs_models
+def test_entry_uses_only_meets_before_the_date(client):
+    sbd = client.app.state.predictor.snapshot()[0]
+    name = sbd["Name"].value_counts().index[0]
+    meets = sbd[sbd["Name"] == name]
+    sex, date = str(meets["Sex"].iloc[0]), meets["Date"].iloc[3]
+    body = {**ENTRY, "name": name, "sex": sex, "weight_class": "84" if sex == "F" else "83"}
+    answer = client.post("/api/entry", json={**body, "date": str(date.date())}).json()
+    assert answer["meets"] == 3 and answer["range"][0] < answer["total"] < answer["range"][1]
+    first = client.post("/api/entry", json={**body, "date": "1950-01-01"}).json()
+    assert first["meets"] == 0
+
+
+@needs_models
+def test_entry_new_lifter_and_bad_requests(client):
+    body = {**ENTRY, "date": "2027-01-01"}
+    assert client.post("/api/entry", json=body).json()["bodyweight"] == 83
+    heavy = client.post("/api/entry", json={**body, "weight_class": "120+"}).json()
+    assert heavy["total"] > 0 and heavy["bodyweight"] is None and heavy["dots"] is None
+    for wrong in [{"weight_class": "84"}, {"federation": "Foo"}, {"name": "Nobody Here"}]:
+        response = client.post("/api/entry", json={**body, **wrong})
+        assert response.status_code == 422 and isinstance(response.json()["detail"], str)
