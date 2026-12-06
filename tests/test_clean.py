@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from powerlifting_predictor.clean import COLUMNS, clean, clean_single
+from powerlifting_predictor.clean import ATTEMPTS, COLUMNS, clean, clean_single
 
 
 def _row(**overrides) -> dict:
@@ -32,6 +32,17 @@ def test_keeps_valid_row_and_types_columns():
     assert df["Tested"].dtype == bool and df["Tested"].iloc[0]
     assert df["Date"].iloc[0] == pd.Timestamp("2024-03-01")
     assert df["Equipment"].dtype == "category"
+
+
+def test_keeps_attempts():
+    df = _clean(_row(Squat1Kg=140.0, Squat2Kg=-150.0, Deadlift3Kg=200.0))
+    assert set(ATTEMPTS) <= set(df.columns)
+    assert "Squat4Kg" not in df.columns
+    row = df.iloc[0]
+    assert row["Squat1Kg"] == 140.0 and row["Squat2Kg"] == -150.0
+    assert row["Deadlift3Kg"] == 200.0
+    assert np.isnan(row["Bench1Kg"])
+    assert all(df[column].dtype == float for column in ATTEMPTS)
 
 
 def test_untested_becomes_false():
@@ -162,3 +173,11 @@ def test_single_sorted_by_name_then_date():
         ("Jane Doe", 9),
         ("John Roe", 1),
     ]
+
+
+def test_single_attempts_follow_the_event():
+    df = _single(_bench(Bench1Kg=95.0, Bench2Kg=-100.0, Squat1Kg=150.0, Deadlift1Kg=180.0))
+    row = df.iloc[0]
+    assert row["Bench1Kg"] == 95.0 and row["Bench2Kg"] == -100.0
+    assert np.isnan(row["Bench3Kg"])
+    assert np.isnan(row["Squat1Kg"]) and np.isnan(row["Deadlift1Kg"])  # not in event

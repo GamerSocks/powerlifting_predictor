@@ -17,6 +17,14 @@ RAW_CSV = Path("data/raw/openpowerlifting-2026-12-05/openpowerlifting-2026-12-05
 CLEAN_PARQUET = Path("data/processed/sbd_clean.parquet")
 SINGLE_PARQUET = CLEAN_PARQUET.with_name("single_clean.parquet")
 
+# The first three attempts of each lift (negative = failed, empty = not reported).
+# 4th attempts don't count toward the total and are left out.
+ATTEMPT_COLUMNS = {
+    letter: [f"{lift}{i}Kg" for i in (1, 2, 3)]
+    for letter, lift in {"S": "Squat", "B": "Bench", "D": "Deadlift"}.items()
+}
+ATTEMPTS = [column for columns in ATTEMPT_COLUMNS.values() for column in columns]
+
 COLUMNS = [
     "Name",
     "Sex",
@@ -29,6 +37,7 @@ COLUMNS = [
     "Best3SquatKg",
     "Best3BenchKg",
     "Best3DeadliftKg",
+    *ATTEMPTS,
     "TotalKg",
     "Dots",
     "Goodlift",
@@ -68,6 +77,7 @@ SINGLE_COLUMNS = [
     "Best3SquatKg",
     "Best3BenchKg",
     "Best3DeadliftKg",
+    *ATTEMPTS,
     "TotalKg",
     "Tested",
     "Federation",
@@ -99,7 +109,7 @@ def clean(raw: pd.DataFrame) -> pd.DataFrame:
     df = df.assign(
         Tested=df["Tested"].eq("Yes"),
         Date=pd.to_datetime(df["Date"], format="%Y-%m-%d"),
-    )
+    ).astype(dict.fromkeys(ATTEMPTS, float))
 
     # A lifter can appear several times on one day when one performance is listed
     # in several divisions; those rows share the total and are collapsed. Same-day
@@ -116,7 +126,8 @@ def clean(raw: pd.DataFrame) -> pd.DataFrame:
 def clean_single(raw: pd.DataFrame, sbd_clean: pd.DataFrame) -> pd.DataFrame:
     """Single-lift results of the lifters in `sbd_clean`; returns rows sorted by Name and Date.
 
-    Every lift of the event must be present and positive; the other lift columns are NaN.
+    Every lift of the event must be present and positive; the other lifts' best and attempt
+    columns are NaN.
     """
     df = raw.loc[
         raw["Event"].isin(SINGLE_EVENTS) & _in_scope(raw) & raw["Name"].isin(sbd_clean["Name"]),
@@ -127,7 +138,8 @@ def clean_single(raw: pd.DataFrame, sbd_clean: pd.DataFrame) -> pd.DataFrame:
     for letter, column in LIFT_COLUMNS.items():
         in_event = df["Event"].str.contains(letter)
         valid &= ~in_event | (df[column] >= MIN_SINGLE_LIFT_KG)
-        lifts[column] = df[column].where(in_event)
+        for lift_column in [column, *ATTEMPT_COLUMNS[letter]]:
+            lifts[lift_column] = df[lift_column].astype(float).where(in_event)
     df = df.assign(**lifts)[valid]
 
     df = df.assign(

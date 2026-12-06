@@ -16,8 +16,17 @@ from matplotlib.ticker import MaxNLocator
 
 RESULTS_DIR = Path("results")
 PLOTS_DIR = RESULTS_DIR / "plots"
-# Results from before single-lift meets joined the history, for the improvement plot.
-BEFORE_SINGLE_LIFT_DIR = RESULTS_DIR / "before_single_lift"
+# Feature additions to compare: (plot name, description, results before, results after).
+# Each "before" folder keeps the result CSVs from just before that change.
+COMPARISONS = [
+    (
+        "single_lift",
+        "single-lift history",
+        RESULTS_DIR / "before_single_lift",
+        RESULTS_DIR / "before_attempts",
+    ),
+    ("attempts", "attempt features", RESULTS_DIR / "before_attempts", RESULTS_DIR),
+]
 # Neural models and the ensemble (all have interval and hidden-input results).
 NN_MODELS = [
     "nn_normal",
@@ -218,16 +227,16 @@ def plot_hidden_inputs(results: pd.DataFrame) -> None:
     save(fig, "hidden_inputs")
 
 
-def plot_improvement(before: pd.DataFrame, after: pd.DataFrame) -> None:
+def plot_improvement(name: str, label: str, before: pd.DataFrame, after: pd.DataFrame) -> None:
     """Change in test MAE (after - before) per model, target and lifter segment."""
     keys = ["model", "target", "segment"]
     pick = lambda d: d[(d.split == "test") & (d.scenario == "all_inputs")].set_index(keys).mae  # noqa: E731
     change = (pick(after) - pick(before)).dropna()
-    # Models retrained with single-lift history ("last" is unaffected; lightgbm_sum is total-only).
+    # Retrained models ("last" is unaffected; lightgbm_sum is total-only).
     retrained = ["lightgbm", "nn_studentt_seq", "ensemble_nn_studentt_seq"]
     models = [m for m in retrained if m in change.index.get_level_values("model")]
     if not models:
-        print("  skipped improvement (no models with before and after results)")
+        print(f"  skipped improvement_{name} (no models with before and after results)")
         return
     segments = ["all", "returning", "new"]
     fig, axes = panel_grid(len(TARGETS), 7, 3.4)
@@ -240,7 +249,7 @@ def plot_improvement(before: pd.DataFrame, after: pd.DataFrame) -> None:
         ax.title.set_ha("left")
         ax.title.set_x(0)
     fig.suptitle(
-        "Effect of single-lift history: change in test MAE (negative = better)",
+        f"Effect of {label}: change in test MAE (negative = better)",
         x=0.01,
         ha="left",
         color=TEXT,
@@ -248,7 +257,7 @@ def plot_improvement(before: pd.DataFrame, after: pd.DataFrame) -> None:
     )
     fig.tight_layout()
     model_legend(fig, models)
-    save(fig, "improvement_single_lift")
+    save(fig, f"improvement_{name}")
 
 
 def main() -> None:
@@ -261,8 +270,9 @@ def main() -> None:
     plot_mae(results)
     plot_coverage(results)
     plot_hidden_inputs(results)
-    if BEFORE_SINGLE_LIFT_DIR.exists():
-        plot_improvement(load_results(BEFORE_SINGLE_LIFT_DIR), results)
+    for name, label, before, after in COMPARISONS:
+        if before.exists() and after.exists():
+            plot_improvement(name, label, load_results(before), load_results(after))
 
 
 if __name__ == "__main__":

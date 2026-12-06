@@ -12,11 +12,15 @@ example points into it with `hist_end` / `hist_len`. Run as:
 import numpy as np
 import pandas as pd
 
-from powerlifting_predictor.clean import CLEAN_PARQUET, SINGLE_PARQUET
+from powerlifting_predictor.clean import ATTEMPT_COLUMNS, CLEAN_PARQUET, SINGLE_PARQUET
 from powerlifting_predictor.splits import assign_split
 
 EXAMPLES_PARQUET = CLEAN_PARQUET.with_name("examples.parquet")
 HISTORY_PARQUET = CLEAN_PARQUET.with_name("history.parquet")
+LIFTS = {"squat": "Best3SquatKg", "bench": "Best3BenchKg", "deadlift": "Best3DeadliftKg"}
+LIFT_ATTEMPTS = dict(zip(LIFTS, ATTEMPT_COLUMNS.values(), strict=True))
+# Per meet and lift, from the attempts; NaN when the lift's attempts are unknown.
+ATTEMPT_FEATURES = [name for lift in LIFTS for name in (f"{lift}_made", f"{lift}_missed_above")]
 HISTORY_COLUMNS = [
     "Name",
     "Date",
@@ -28,10 +32,10 @@ HISTORY_COLUMNS = [
     "Best3BenchKg",
     "Best3DeadliftKg",
     "TotalKg",
+    *ATTEMPT_FEATURES,
 ]
 
 TARGETS = ["TotalKg", "Best3SquatKg", "Best3BenchKg", "Best3DeadliftKg"]
-LIFTS = {"squat": "Best3SquatKg", "bench": "Best3BenchKg", "deadlift": "Best3DeadliftKg"}
 TARGET_INPUTS = [
     "Sex",
     "Equipment",
@@ -61,6 +65,7 @@ HISTORY_FEATURES = [
     "n_prev_single",
     "best_prev_single_bench",
     "best_prev_single_deadlift",
+    *[f"prev_{name}" for name in ATTEMPT_FEATURES],
 ]
 # Bookkeeping, not features: the example's earlier meets are history rows
 # hist_end - hist_len .. hist_end - 1.
@@ -74,13 +79,33 @@ def _days(delta: pd.Series) -> pd.Series:
     return delta.dt.days.astype(float)
 
 
+def attempt_features(meets: pd.DataFrame) -> pd.DataFrame:
+    """ATTEMPT_FEATURES of each meet row.
+
+    `{lift}_made` counts the successful attempts among the recorded ones.
+    `{lift}_missed_above` is (heaviest failed attempt - best) / best, or 0 when no failed
+    attempt is heavier than the best; NaN when the best lift is missing too.
+    """
+    features = {}
+    for lift, column in LIFTS.items():
+        attempts = meets[LIFT_ATTEMPTS[lift]].to_numpy(dtype=float)
+        known = (np.nan_to_num(attempts) != 0).any(axis=1)
+        best = meets[column].to_numpy(dtype=float)
+        heaviest_failed = np.where(attempts < 0, -attempts, 0.0).max(axis=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            missed_above = np.maximum((heaviest_failed - best) / best, 0.0)
+        features[f"{lift}_made"] = np.where(known, (attempts > 0).sum(axis=1), np.nan)
+        features[f"{lift}_missed_above"] = np.where(known & (best > 0), missed_above, np.nan)
+    return pd.DataFrame(features, index=meets.index)
+
+
 def build_history(clean: pd.DataFrame, single: pd.DataFrame) -> pd.DataFrame:
     """All full-power and single-lift meets, sorted by Name and Date, with a RangeIndex.
 
     TotalKg is NaN for single-lift meets, so it always means a full-power total.
     """
-    sbd = clean.assign(Event="SBD")[HISTORY_COLUMNS]
-    singles = single.assign(TotalKg=np.nan)[HISTORY_COLUMNS]
+    sbd = clean.assign(Event="SBD").join(attempt_features(clean))[HISTORY_COLUMNS]
+    singles = single.assign(TotalKg=np.nan).join(attempt_features(single))[HISTORY_COLUMNS]
     history = pd.concat([sbd, singles], ignore_index=True)
     history = history.astype({"Event": "category", "Equipment": "category"})
     return history.sort_values(["Name", "Date"], kind="stable").reset_index(drop=True)
@@ -185,6 +210,9 @@ def build_examples(clean: pd.DataFrame, history: pd.DataFrame) -> pd.DataFrame:
             **lift_features,
         }
     )
+    attempts = attempt_features(df)
+    for name in ATTEMPT_FEATURES:
+        features[f"prev_{name}"] = shifted(attempts[name])
     pointers = _history_pointers(df, history)
     features = features.join(_single_features(history, pointers))
 

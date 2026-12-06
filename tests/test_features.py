@@ -2,12 +2,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from powerlifting_predictor.clean import ATTEMPTS
 from powerlifting_predictor.features import (
+    ATTEMPT_FEATURES,
     HISTORY_COLUMNS,
     HISTORY_FEATURES,
     HISTORY_POINTERS,
     TARGET_INPUTS,
     TARGETS,
+    attempt_features,
     build_examples,
     build_history,
 )
@@ -31,6 +34,7 @@ def _clean() -> pd.DataFrame:
             "Tested": [True, False, True, True],
             "BodyweightKg": [90.0, 92.0, 95.0, 60.0],
             "Age": [20.0, 21.0, np.nan, 30.0],
+            **dict.fromkeys(ATTEMPTS, np.nan),
         }
     )
     return df.astype({c: "category" for c in ["Sex", "Equipment", "Federation", "Country"]})
@@ -47,6 +51,7 @@ def _single(*rows: tuple[str, str, str, float, float]) -> pd.DataFrame:
         BodyweightKg=90.0,
         Best3SquatKg=np.nan,
         TotalKg=df[["Best3BenchKg", "Best3DeadliftKg"]].sum(axis=1),
+        **dict.fromkeys(ATTEMPTS, np.nan),
     )
 
 
@@ -189,3 +194,77 @@ def test_single_lift_features():
     # SBD-only features are unaffected by single-lift meets.
     assert examples["n_prev"].tolist() == [0, 1, 2, 0]
     assert examples.iloc[2]["best_prev_bench"] == 120.0
+
+
+def _attempts(best: float, *attempts: float) -> pd.DataFrame:
+    """One meet with the given squat best and squat attempts; other lifts unknown."""
+    row = dict.fromkeys(["Best3SquatKg", "Best3BenchKg", "Best3DeadliftKg", *ATTEMPTS], np.nan)
+    row.update(Best3SquatKg=best, Best3BenchKg=100.0)
+    row.update(zip(["Squat1Kg", "Squat2Kg", "Squat3Kg"], attempts, strict=False))
+    return attempt_features(pd.DataFrame([row]))
+
+
+@pytest.mark.parametrize(
+    ("best", "attempts", "made", "missed_above"),
+    [
+        (180.0, (160.0, 170.0, 180.0), 3, 0.0),
+        (180.0, (170.0, 180.0, -187.5), 2, 7.5 / 180),
+        (180.0, (170.0, -180.0, 180.0), 2, 0.0),  # missed only at the best weight
+        (180.0, (-170.0, 180.0), 1, 0.0),  # missed below the best; one attempt not reported
+        (np.nan, (-170.0, -170.0, -170.0), 0, np.nan),  # bombed out: no best
+    ],
+)
+def test_attempt_features(best, attempts, made, missed_above):
+    row = _attempts(best, *attempts).iloc[0]
+    assert row["squat_made"] == made
+    if np.isnan(missed_above):
+        assert np.isnan(row["squat_missed_above"])
+    else:
+        assert row["squat_missed_above"] == pytest.approx(missed_above)
+
+
+def test_unknown_attempts_are_nan():
+    row = _attempts(180.0).iloc[0]  # squat best only, no attempts; bench and deadlift unknown
+    assert row.isna().all()
+    assert list(row.index) == ATTEMPT_FEATURES
+
+
+def _with_attempts() -> pd.DataFrame:
+    """_clean() with squat attempts at A's first two meets and B's meet."""
+    clean = _clean()
+    clean.loc[0, ["Squat1Kg", "Squat2Kg", "Squat3Kg"]] = [140.0, 150.0, -160.0]
+    clean.loc[1, ["Squat1Kg", "Squat2Kg", "Squat3Kg"]] = [190.0, 200.0, 210.0]
+    clean.loc[2, ["Squat1Kg", "Squat2Kg", "Squat3Kg"]] = [-160.0, 160.0, 170.0]
+    clean.loc[3, ["Squat1Kg", "Squat2Kg", "Squat3Kg"]] = [100.0, 110.0, -120.0]
+    clean.loc[3, "Best3SquatKg"] = 110.0
+    return clean
+
+
+def test_history_table_has_attempt_features():
+    single = _single(("A", "2020-06-01", "B", 110.0, np.nan)).assign(
+        Bench1Kg=100.0, Bench2Kg=110.0, Bench3Kg=-115.0
+    )
+    history = build_history(_with_attempts(), single)
+    assert set(ATTEMPT_FEATURES) <= set(history.columns)
+    assert history.loc[[0, 2], "squat_made"].tolist() == [2.0, 3.0]  # A's SBD 2020, 2021
+    assert history.loc[0, "squat_missed_above"] == pytest.approx(10 / 150)
+    bench_only = history.iloc[1]
+    assert bench_only["Event"] == "B"
+    assert bench_only["bench_made"] == 2.0
+    assert bench_only["bench_missed_above"] == pytest.approx(5 / 110)
+    assert np.isnan(bench_only["squat_made"]) and np.isnan(bench_only["deadlift_missed_above"])
+
+
+def test_prev_attempt_features_come_from_the_previous_sbd_meet():
+    single = _single(("A", "2021-06-01", "B", 110.0, np.nan)).assign(
+        Bench1Kg=100.0, Bench2Kg=-120.0, Bench3Kg=-120.0
+    )
+    examples = _build(_with_attempts(), single)
+    # Never the target meet's own attempts: A's first meet and B's only meet have none.
+    assert examples.loc[[0, 3], [f"prev_{n}" for n in ATTEMPT_FEATURES]].isna().all().all()
+    assert examples.loc[1, "prev_squat_made"] == 2.0
+    assert examples.loc[1, "prev_squat_missed_above"] == pytest.approx(10 / 150)
+    third = examples.iloc[2]  # previous SBD meet 2021 (3/3); bench-only meet in between ignored
+    assert third["prev_squat_made"] == 3.0
+    assert third["prev_squat_missed_above"] == 0.0
+    assert np.isnan(third["prev_bench_made"])

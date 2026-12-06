@@ -27,6 +27,10 @@ STANDARDISED = {
 }
 RESULTS = ["squat", "bench", "deadlift", "total"]
 EQUIPMENT = {"raw": "Raw", "wraps": "Wraps", "single_ply": "Single-ply"}
+LIFTS = ["squat", "bench", "deadlift"]
+# Missed-above gaps are shares of the best lift (median about 0.05); scaled by 10 and capped
+# at a 30% gap, which also limits data-entry errors.
+MISSED_ABOVE_SCALE, MISSED_ABOVE_CAP = 10.0, 3.0
 STEP_FEATURES = [
     *RESULTS,  # standardised, 0 where missing
     *[f"{name}_missing" for name in RESULTS],
@@ -34,6 +38,9 @@ STEP_FEATURES = [
     "bodyweight",
     "tested",
     *EQUIPMENT,
+    # Attempts at this meet, per lift (0 where unknown, see *_attempts_known): attempts made
+    # divided by 3, and the scaled gap to the heaviest missed attempt above the best lift.
+    *[f"{lift}_{name}" for lift in LIFTS for name in ("made", "missed_above", "attempts_known")],
     # log1p(years from this meet to the most recent history meet): 0 for the most recent
     # one, about 2.4 for a meet ten years earlier. Relative to the last history meet, not the
     # target meet, so the sequence never depends on the (possibly hidden) target date.
@@ -44,6 +51,15 @@ _PREPARED = ("base", "days", "hist_end", "hist_len")
 
 def _days(dates: pd.Series) -> np.ndarray:
     return dates.to_numpy().astype("datetime64[D]").astype(np.int64)
+
+
+def _attempt_features(history_df: pd.DataFrame, lift: str) -> list[np.ndarray]:
+    """Made share, scaled missed-above gap and known flag for one lift (0 where unknown)."""
+    made = history_df[f"{lift}_made"].to_numpy(np.float64)
+    gap = history_df[f"{lift}_missed_above"].to_numpy(np.float64)
+    known = ~np.isnan(made)
+    gap = np.clip(gap * MISSED_ABOVE_SCALE, 0.0, MISSED_ABOVE_CAP)
+    return [np.nan_to_num(made / 3), np.nan_to_num(gap), known.astype(np.float64)]
 
 
 class MeetHistory:
@@ -86,6 +102,7 @@ class MeetHistory:
                 np.nan_to_num(x[:, 4], nan=0.0),  # bodyweight
                 history_df["Tested"].to_numpy(np.float64),
                 *[equipment == value for value in EQUIPMENT.values()],
+                *[column for lift in LIFTS for column in _attempt_features(history_df, lift)],
             ]
         ).astype(np.float32)
         assert base.shape[1] == len(STEP_FEATURES) - 1

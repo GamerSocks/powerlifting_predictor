@@ -31,6 +31,13 @@ def _history_df() -> pd.DataFrame:
     df = pd.DataFrame(rows, columns=[*columns, "TotalKg", "Tested", "Equipment"])
     df["Date"] = pd.to_datetime(df["Date"])
     df["BodyweightKg"] = 60.0 + np.arange(len(df))
+    for lift in ["squat", "bench", "deadlift"]:  # attempts unknown unless set below
+        df[f"{lift}_made"] = NAN
+        df[f"{lift}_missed_above"] = NAN
+    # Row 0: squat 3/3; bench 2/3 with a miss 5% above the best; deadlift attempts unknown.
+    df.loc[0, ["squat_made", "squat_missed_above"]] = [3.0, 0.0]
+    df.loc[0, ["bench_made", "bench_missed_above"]] = [2.0, 0.05]
+    df.loc[1, ["bench_made", "bench_missed_above"]] = [1.0, 0.9]  # implausible gap: capped
     return df.astype({"Equipment": "category"})
 
 
@@ -161,3 +168,16 @@ def test_pickle_drops_prepared_tensors_but_keeps_stats() -> None:
     restored.prepare(_history_df(), _examples_df())
     assert torch.equal(restored.base, h.base)
     assert torch.equal(restored.hist_end, h.hist_end)
+
+
+def test_attempt_features() -> None:
+    h = _prepared()
+    seq, _ = h.batch(torch.tensor([1]), max_len=2)  # A's second SBD meet sees rows 0 and 1
+    first, second = seq[0, 0], seq[0, 1]
+    assert first[COL["squat_made"]] == 1.0 and first[COL["squat_missed_above"]] == 0.0
+    assert first[COL["squat_attempts_known"]] == 1.0
+    assert first[COL["bench_made"]] == pytest.approx(2 / 3)
+    assert first[COL["bench_missed_above"]] == pytest.approx(0.5)  # 5% gap, scaled by 10
+    assert first[COL["deadlift_attempts_known"]] == 0.0
+    assert first[COL["deadlift_made"]] == 0.0 and first[COL["deadlift_missed_above"]] == 0.0
+    assert second[COL["bench_missed_above"]] == pytest.approx(3.0)  # capped
