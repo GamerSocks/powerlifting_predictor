@@ -60,7 +60,7 @@ uv run python -m powerlifting_predictor.web        # website on http://localhost
 uv run python -m powerlifting_predictor.refresh    # weekly: newest lifter data for predictions (~1 min)
 ```
 
-- PyTorch and Pyro come from an extra, so plain `uv sync` without `--extra` uninstalls it. `uv run` keeps whatever is installed.
+- PyTorch and Pyro come from an extra, so plain `uv sync` without `--extra` uninstalls it, and so does `uv remove`; run `uv sync --extra cpu` afterwards. `uv run` keeps whatever is installed.
 - Code must run on both CPU and GPU: never hard-code a device. Pick it at runtime (`"cuda"` if `torch.cuda.is_available()`, else `"cpu"`) and move models and tensors to it. Heavy training can go to Colab or another GPU machine later.
 
 ## Working rules
