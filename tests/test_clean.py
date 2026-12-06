@@ -1,7 +1,14 @@
 import numpy as np
 import pandas as pd
 
-from powerlifting_predictor.clean import ATTEMPTS, COLUMNS, clean, clean_single
+from powerlifting_predictor.clean import (
+    ATTEMPTS,
+    COLUMNS,
+    MIN_LIFT_KG,
+    clean,
+    clean_bombed,
+    clean_single,
+)
 
 
 def _row(**overrides) -> dict:
@@ -101,6 +108,34 @@ def test_same_day_different_equipment_still_collision_unless_all_checks_pass():
         assert df["Name"].tolist() == ["John Roe"], other
 
 
+def test_same_day_equal_totals_keep_preferred_equipment():
+    for order in (["Single-ply", "Wraps", "Raw"], ["Raw", "Single-ply", "Wraps"]):
+        df = _clean(*(_row(Equipment=equipment) for equipment in order))
+        assert df["Equipment"].tolist() == ["Raw"], order
+    for order in (["Single-ply", "Wraps"], ["Wraps", "Single-ply"]):
+        df = _clean(*(_row(Equipment=equipment) for equipment in order))
+        assert df["Equipment"].tolist() == ["Wraps"], order
+
+
+def test_drops_rows_with_a_best_lift_below_an_empty_bar():
+    lifts = dict(Best3SquatKg=150.0, Best3BenchKg=80.0, Best3DeadliftKg=170.0)
+    for column in lifts:
+        light = _row(**{**lifts, column: MIN_LIFT_KG - 2.5})
+        assert _clean(light).empty, column
+    assert len(_clean(_row(**{**lifts, "Best3BenchKg": MIN_LIFT_KG}))) == 1
+    assert len(_clean(_row())) == 1  # no lift breakdown (NaN lifts) is kept
+
+
+def test_name_recorded_with_both_sexes_is_dropped():
+    df = _clean(
+        _row(),
+        _row(Sex="M", Date="2024-09-01", TotalKg=600.0),
+        _row(Name="John Roe", Sex="M"),
+        _row(Name="John Roe", Sex="M", Date="2024-09-01"),
+    )
+    assert df["Name"].tolist() == ["John Roe", "John Roe"]
+
+
 def test_sorted_by_name_then_date():
     df = _clean(
         _row(Name="B", Date="2024-01-01"),
@@ -184,6 +219,19 @@ def test_single_duplicates_collapsed_and_conflicts_dropped():
     ]
 
 
+def test_single_drops_bench_only_repeating_a_same_day_bench_deadlift():
+    bench_deadlift = _bench(Event="BD", Best3DeadliftKg=200.0, TotalKg=300.0)
+    df = _single(_bench(), bench_deadlift)
+    assert df["Event"].tolist() == ["BD"]
+    df = _single(_bench(Best3BenchKg=105.0, TotalKg=105.0), bench_deadlift)
+    assert sorted(df["Event"].astype(str)) == ["B", "BD"]
+
+
+def test_single_keeps_bench_only_and_deadlift_only_on_the_same_day():
+    df = _single(_bench(), _bench(Event="D", Best3DeadliftKg=100.0, TotalKg=100.0))
+    assert sorted(df["Event"].astype(str)) == ["B", "D"]
+
+
 def test_single_sorted_by_name_then_date():
     df = _single(
         _bench(Date="2024-09-01"),
@@ -203,3 +251,96 @@ def test_single_attempts_follow_the_event():
     assert row["Bench1Kg"] == 95.0 and row["Bench2Kg"] == -100.0
     assert np.isnan(row["Bench3Kg"])
     assert np.isnan(row["Squat1Kg"]) and np.isnan(row["Deadlift1Kg"])  # not in event
+
+
+def _bombed_row(**overrides) -> dict:
+    """Jane Doe bombs out of a full-power meet: three missed squats, no total."""
+    misses = dict(Squat1Kg=-150.0, Squat2Kg=-150.0, Squat3Kg=-150.0)
+    return _row(**{"TotalKg": None, "Date": "2024-06-01", **misses, **overrides})
+
+
+def _bombed(*rows: dict) -> pd.DataFrame:
+    raw = pd.DataFrame([_row(), _row(Name="John Roe", Sex="M"), *rows], columns=COLUMNS)
+    return clean_bombed(raw, clean(raw))
+
+
+def test_bombed_keeps_three_misses_and_types_columns():
+    df = _bombed(_bombed_row(Bench1Kg=80.0, Bench2Kg=-85.0))
+    assert len(df) == 1
+    row = df.iloc[0]
+    assert row["Name"] == "Jane Doe" and np.isnan(row["TotalKg"])
+    assert "Event" not in df.columns
+    assert df["Tested"].dtype == bool and row["Tested"]
+    assert row["Date"] == pd.Timestamp("2024-06-01")
+    assert all(df[column].dtype == float for column in ATTEMPTS)
+    assert row["Squat3Kg"] == -150.0 and row["Bench1Kg"] == 80.0
+    assert df["Equipment"].dtype == "category"
+
+
+def test_bombed_any_lift_with_three_misses_counts():
+    misses = dict.fromkeys(["Squat1Kg", "Squat2Kg", "Squat3Kg"])
+    bench = dict(Bench1Kg=-80.0, Bench2Kg=-80.0, Bench3Kg=-85.0)
+    deadlift = dict(Deadlift1Kg=-200.0, Deadlift2Kg=-200.0, Deadlift3Kg=-200.0)
+    assert len(_bombed(_bombed_row(**misses, **bench))) == 1
+    assert len(_bombed(_bombed_row(**misses, **deadlift))) == 1
+
+
+def test_bombed_needs_three_recorded_misses():
+    not_bombed = [
+        _bombed_row(Squat3Kg=None),  # only two attempts recorded
+        _bombed_row(Squat3Kg=150.0),  # third attempt made (e.g. a DQ)
+        _bombed_row(Squat1Kg=None, Squat2Kg=None, Squat3Kg=None),  # no attempts at all
+    ]
+    for i, row in enumerate(not_bombed):
+        assert _bombed(row).empty, f"row {i} should be filtered: {row}"
+
+
+def test_bombed_filters_out_of_scope_rows():
+    out_of_scope = [
+        _bombed_row(Event="B"),
+        _bombed_row(TotalKg=300.0),  # has a total
+        _bombed_row(Equipment="Multi-ply"),
+        _bombed_row(Sex="Mx"),
+        _bombed_row(Federation="THSPA"),
+        _bombed_row(BodyweightKg=None),
+        _bombed_row(BodyweightKg=25.0),
+        _bombed_row(Date="2024-03-01"),  # same day as her full-power result
+    ]
+    for i, row in enumerate(out_of_scope):
+        assert _bombed(row).empty, f"row {i} should be filtered: {row}"
+
+
+def test_bombed_drops_names_dropped_as_collisions():
+    df = _bombed(
+        # Ann Poe's totals conflict on one day, so clean() drops the whole name.
+        _row(Name="Ann Poe", TotalKg=400.0, Date="2023-01-01"),
+        _row(Name="Ann Poe", TotalKg=520.0, BodyweightKg=90.0, Date="2023-01-01"),
+        _bombed_row(Name="Ann Poe"),
+        _bombed_row(),
+    )
+    assert df["Name"].tolist() == ["Jane Doe"]
+
+
+def test_bombed_keeps_lifters_without_any_total():
+    df = _bombed(_bombed_row(Name="Bob Moe", Sex="M"))
+    assert df["Name"].tolist() == ["Bob Moe"]
+
+
+def test_bombed_one_row_per_lifter_day_with_preferred_equipment():
+    for order in (["Single-ply", "Raw", "Wraps"], ["Wraps", "Single-ply"]):
+        df = _bombed(*(_bombed_row(Equipment=equipment) for equipment in order))
+        expected = "Raw" if "Raw" in order else "Wraps"
+        assert df["Equipment"].tolist() == [expected], order
+
+
+def test_bombed_sorted_by_name_then_date():
+    df = _bombed(
+        _bombed_row(Date="2024-09-01"),
+        _bombed_row(Name="John Roe", Sex="M", Date="2024-01-01"),
+        _bombed_row(Date="2024-02-01"),
+    )
+    assert list(zip(df["Name"], df["Date"].dt.month, strict=True)) == [
+        ("Jane Doe", 2),
+        ("Jane Doe", 9),
+        ("John Roe", 1),
+    ]

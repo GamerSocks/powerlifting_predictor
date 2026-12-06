@@ -110,6 +110,10 @@ class AttemptPrediction:
     weight_range: tuple[float, float]  # 80% range of the declared weight
     chance: dict[float, float]  # weight -> chance to make it
     declared: float | None = None
+    # Set when the declared weight is outside weight_range. The chance is learned from the
+    # weights lifters actually chose (who often know they are in shape for a heavy one), so
+    # for unusually heavy weights it is too optimistic.
+    warning: str | None = None
 
 
 @dataclass
@@ -393,6 +397,7 @@ class Predictor:
             weight_range=(low, high),
             chance={float(w): float(c) for w, c in zip(grid, chances, strict=True)},
             declared=declared,
+            warning=_unusual_weight_warning(declared, low, high),
         )
 
     def _ensemble_mean(self, part, nn_mean, segment, hidden) -> np.ndarray:
@@ -410,6 +415,21 @@ class Predictor:
             mean[j] = w * nn_mean[j] + (1 - w) * lgbm
         mean[3] = mean[:3].sum()
         return mean
+
+
+def _unusual_weight_warning(declared: float | None, low: float, high: float) -> str | None:
+    """Warning for a declared weight outside the likely range of declared weights."""
+    if declared is None or low <= declared <= high:
+        return None
+    if declared > high:
+        return (
+            f"{declared:g} kg is heavier than this lifter would usually declare "
+            f"({low:g}–{high:g} kg): the chance is probably too optimistic."
+        )
+    return (
+        f"{declared:g} kg is lighter than this lifter would usually declare "
+        f"({low:g}–{high:g} kg): the chance is less reliable (probably too low)."
+    )
 
 
 def fill_from_last_meet(target: TargetMeet, sbd: pd.DataFrame) -> TargetMeet:
@@ -524,6 +544,8 @@ def _format_attempt(a: AttemptPrediction) -> str:
     for weight, chance in a.chance.items():
         note = "  (declared)" if a.declared is not None and weight == a.declared else ""
         lines.append(f"  {weight:7.1f} kg  {chance:4.0%}{note}")
+    if a.warning:
+        lines.append(f"Warning: {a.warning}")
     return "\n".join(lines)
 
 

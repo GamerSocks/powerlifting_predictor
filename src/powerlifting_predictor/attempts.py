@@ -32,16 +32,20 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 import torch
+from pyro.distributions import MultivariateStudentT
 from scipy import stats
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
+from torch.distributions import MultivariateNormal
 from tqdm import tqdm
 
 from powerlifting_predictor.baselines import MODELS_DIR
-from powerlifting_predictor.clean import CLEAN_PARQUET
+from powerlifting_predictor.clean import ATTEMPTS, BOMBED_PARQUET, CLEAN_PARQUET
+from powerlifting_predictor.clean import CATEGORICAL as CATEGORICAL_CLEAN
 from powerlifting_predictor.ensemble import LIFTS, load_neural
-from powerlifting_predictor.features import EXAMPLES_PARQUET
+from powerlifting_predictor.features import EXAMPLES_PARQUET, HISTORY_PARQUET, build_examples
 from powerlifting_predictor.nn_data import hide_groups
 from powerlifting_predictor.nn_model import conditional
+from powerlifting_predictor.splits import assign_split
 from powerlifting_predictor.train import EVAL_BATCH_SIZE, PREDICTED, RESULTS_DIR, batches, run_model
 
 ATTEMPT_LIFTS = ["Squat", "Bench", "Deadlift"]  # column prefixes in sbd_clean
@@ -68,7 +72,8 @@ def weight_model_path(q: float):
 
 def attempt_rows(meets: pd.DataFrame, mu: np.ndarray, scale: np.ndarray, df: np.ndarray):
     """One row per attempt (lift, attempt 1-3) of every meet and lift with all three attempts
-    recorded and the best lift equal to the heaviest made attempt.
+    recorded and the best lift equal to the heaviest made attempt, or all three missed
+    (bombed: best NaN or negative).
 
     `meets` has the attempt columns, the best lifts, CONTEXT and prev_{lift}_made/_missed_above;
     mu, scale, df (N x 3) are the network's prediction of each lift given the earlier lifts.
@@ -86,9 +91,10 @@ def attempt_rows(meets: pd.DataFrame, mu: np.ndarray, scale: np.ndarray, df: np.
         weight = np.abs(signed)
         best = meets[PREDICTED[i]].to_numpy(np.float64)
         heaviest_made = np.where(made, weight, 0).max(axis=1)
+        bombed = ~made.any(axis=1) & ~(best > 0)  # three misses; best NaN or negative
         ok = (
             (weight >= MIN_ATTEMPT_KG).all(axis=1)  # also False for NaN
-            & np.isclose(heaviest_made, best)
+            & (np.isclose(heaviest_made, best) | bombed)
             & np.isfinite(mu[:, i])
         )
         for k in range(3):
@@ -206,19 +212,55 @@ def lift_predictions(loaded, df: pd.DataFrame, rows: np.ndarray, device):
     hide = lambda t: hide_groups(t, [])  # noqa: E731
     is_new = torch.as_tensor(df["n_prev"].to_numpy() == 0)
     factors = torch.where(is_new, args.calibration["new"], args.calibration["returning"])
-    bests = torch.tensor(df[PREDICTED[:3]].to_numpy(np.float32))
+    best = df[PREDICTED[:3]].to_numpy(np.float32)
+    bests = torch.tensor(np.where(best > 0, best, np.nan))  # bombed lifts: NaN
     out = {k: np.full((len(df), 3), np.nan) for k in ("mu", "scale", "df")}
     for idx in tqdm(batches(torch.tensor(rows), EVAL_BATCH_SIZE, False), desc="Network"):
         dist, _ = run_model(model, data, idx, history, args, device, hide)
         factor = factors[idx].to(device)
         for i in range(3):
-            observed = list(range(i))
-            values = bests[idx][:, observed].to(device)
-            mean, scale, nu = conditional(dist, observed, values, factor)
-            out["mu"][idx.numpy(), i] = mean[:, i].cpu().numpy()
-            out["scale"][idx.numpy(), i] = scale[:, i].cpu().numpy()
-            out["df"][idx.numpy(), i] = nu
+            done = torch.isfinite(bests[idx][:, :i])  # earlier lifts with a made attempt
+            for pattern in torch.unique(done, dim=0):
+                sel = (done == pattern).all(dim=1)
+                observed = [j for j in range(i) if pattern[j]]
+                values = bests[idx][sel][:, observed].to(device)
+                sub = _select(dist, sel.to(device))
+                mean, scale, nu = conditional(sub, observed, values, factor[sel.to(device)])
+                target = idx[sel].numpy()
+                out["mu"][target, i] = mean[:, i].cpu().numpy()
+                out["scale"][target, i] = scale[:, i].cpu().numpy()
+                out["df"][target, i] = nu
     return out["mu"], out["scale"], out["df"]
+
+
+def _select(dist, rows: torch.Tensor):
+    """The distribution of the selected batch rows."""
+    if isinstance(dist, MultivariateNormal):
+        return MultivariateNormal(dist.loc[rows], scale_tril=dist.scale_tril[rows])
+    return MultivariateStudentT(dist.df.flatten()[0], dist.loc[rows], dist.scale_tril[rows])
+
+
+def bombed_examples(clean: pd.DataFrame, history: pd.DataFrame, bombed: pd.DataFrame):
+    """Examples (with attempt columns) for bombed-out meets, built exactly like those of
+    full-power meets: each from the lifter's earlier full-power meets and the history table.
+
+    Bombed meets never enter other meets' histories, so they are added to `clean` one per
+    lifter at a time (the k-th bombed meet of every lifter in round k).
+    """
+    bombed = bombed.reindex(columns=clean.columns)
+    occurrence = bombed.groupby("Name", sort=False).cumcount().to_numpy()
+    parts = []
+    for k in tqdm(range(int(occurrence.max()) + 1 if len(bombed) else 0), desc="Bombed meets"):
+        meets = pd.concat(
+            [clean.assign(_bombed=False), bombed[occurrence == k].assign(_bombed=True)],
+            ignore_index=True,
+        ).sort_values(["Name", "Date"], kind="stable")
+        meets = meets.astype({c: "category" for c in CATEGORICAL_CLEAN})
+        is_bombed = meets.pop("_bombed").to_numpy()
+        examples = build_examples(meets.reset_index(drop=True), history)
+        attempts = meets.reset_index(drop=True)[ATTEMPTS]
+        parts.append(pd.concat([examples, attempts], axis=1)[is_bombed])
+    return pd.concat(parts, ignore_index=True)
 
 
 # --- fitting and evaluation --------------------------------------------------------------
@@ -307,7 +349,12 @@ def evaluate(test, make, weights, train) -> tuple[pd.DataFrame, pd.DataFrame]:
     }
     inside = (actual >= predicted[QUANTILES[0]]) & (actual <= predicted[QUANTILES[-1]])
 
-    groups = [("all", "all", np.ones(len(test), bool))]
+    attempt, prev1, prev2 = (test[c].to_numpy() for c in ("attempt", "prev1_made", "prev2_made"))
+    groups = [
+        ("all", "all", np.ones(len(test), bool)),
+        ("all", "after a miss", prev1 == 0),
+        ("all", "3 after 2 misses", (attempt == 3) & (prev1 == 0) & (prev2 == 0)),
+    ]
     for i, lift in enumerate(LIFTS):
         for k in (1, 2, 3):
             mask = ((test["lift"] == i) & (test["attempt"] == k)).to_numpy()
@@ -360,14 +407,16 @@ def main() -> None:
     args = parser.parse_args()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    print(f"Reading {EXAMPLES_PARQUET} and attempts from {CLEAN_PARQUET} ...", flush=True)
-    df = pd.read_parquet(EXAMPLES_PARQUET)
-    attempts = pd.read_parquet(
-        CLEAN_PARQUET, columns=[f"{p}{k}Kg" for p in ATTEMPT_LIFTS for k in (1, 2, 3)]
-    )
-    df = pd.concat([df, attempts], axis=1)  # same rows in the same order
-    use = df["split"].isin(["val", "test"]) & df[PREDICTED[:3]].notna().all(axis=1)
-    rows = np.flatnonzero(use.to_numpy())
+    print(f"Reading {EXAMPLES_PARQUET}, {CLEAN_PARQUET} and {BOMBED_PARQUET} ...", flush=True)
+    clean = pd.read_parquet(CLEAN_PARQUET)
+    df = pd.concat([pd.read_parquet(EXAMPLES_PARQUET), clean[ATTEMPTS]], axis=1)  # same rows
+    bombed = pd.read_parquet(BOMBED_PARQUET)
+    bombed = bombed[assign_split(bombed).isin(["val", "test"]).to_numpy()]
+    print(f"Building examples for {len(bombed)} bombed-out val/test meets ...", flush=True)
+    extra = bombed_examples(clean, pd.read_parquet(HISTORY_PARQUET), bombed)
+    df = pd.concat([df, extra], ignore_index=True)
+    df = df.astype({c: "category" for c in ["Sex", "Equipment", "Federation", "Country"]})
+    rows = np.flatnonzero(df["split"].isin(["val", "test"]).to_numpy())
 
     print(f"Network predictions for {len(rows)} val/test meets ...", flush=True)
     loaded = load_neural(args.model, df, device)

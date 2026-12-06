@@ -16,6 +16,7 @@ import pandas as pd
 RAW_CSV = Path("data/raw/openpowerlifting-2026-12-05/openpowerlifting-2026-12-05-80016dd6.csv")
 CLEAN_PARQUET = Path("data/processed/sbd_clean.parquet")
 SINGLE_PARQUET = CLEAN_PARQUET.with_name("single_clean.parquet")
+BOMBED_PARQUET = CLEAN_PARQUET.with_name("bombed_clean.parquet")
 
 # The first three attempts of each lift (negative = failed, empty = not reported).
 # 4th attempts don't count toward the total and are left out.
@@ -65,7 +66,7 @@ SEXES = {"M", "F"}
 EXCLUDED_FEDERATIONS = {"THSPA", "THSWPA"}  # Texas high-school federations
 BODYWEIGHT_RANGE_KG = (30.0, 300.0)
 MIN_TOTAL_KG = 50.0
-MIN_SINGLE_LIFT_KG = 20.0  # empty bar; lower single-lift results are entry errors
+MIN_LIFT_KG = 20.0  # empty bar; lower results are entry errors
 LIFT_COLUMNS = {"S": "Best3SquatKg", "B": "Best3BenchKg", "D": "Best3DeadliftKg"}
 SINGLE_EVENTS = {"B", "D", "BD", "S", "SB", "SD"}  # every event except full power
 SINGLE_COLUMNS = [
@@ -90,10 +91,9 @@ def load_raw(path: Path = RAW_CSV) -> pd.DataFrame:
 
 
 def _in_scope(raw: pd.DataFrame) -> pd.Series:
-    """Filters shared by full-power and single-lift results."""
+    """Filters shared by full-power, single-lift and bombed-out results (except the total)."""
     return (
-        raw["TotalKg"].notna()
-        & raw["Equipment"].isin(EQUIPMENT)
+        raw["Equipment"].isin(EQUIPMENT)
         & raw["Sex"].isin(SEXES)
         & ~raw["Federation"].isin(EXCLUDED_FEDERATIONS)
         & raw["BodyweightKg"].between(*BODYWEIGHT_RANGE_KG)
@@ -115,7 +115,13 @@ def _resolve_same_day(df: pd.DataFrame) -> pd.DataFrame:
     is kept. Otherwise two people probably share the name, and the whole name is dropped
     rather than guessing whose history is whose.
     """
-    df = df.drop_duplicates(["Name", "Date", "TotalKg"])
+    preference = df["Equipment"].map({e: i for i, e in enumerate(EQUIPMENT_PREFERENCE)})
+    df = (
+        df.assign(_preference=preference)
+        .sort_values("_preference", kind="stable")
+        .drop_duplicates(["Name", "Date", "TotalKg"])  # keeps the preferred equipment's row
+        .drop(columns="_preference")
+    )
     same_day = df[df.duplicated(["Name", "Date"], keep=False)]
     groups = same_day.groupby(["Name", "Date"], sort=False)
     bodyweight_gap = groups["BodyweightKg"].transform("max") - groups["BodyweightKg"].transform(
@@ -139,18 +145,30 @@ def _resolve_same_day(df: pd.DataFrame) -> pd.DataFrame:
     return df[~df["Name"].isin(same_day.loc[~one_lifter, "Name"].unique())]
 
 
-def clean(raw: pd.DataFrame) -> pd.DataFrame:
-    """Filter, type and deduplicate raw results; returns rows sorted by Name and Date."""
-    df = raw[(raw["Event"] == "SBD") & _in_scope(raw) & (raw["TotalKg"] >= MIN_TOTAL_KG)].drop(
-        columns="Event"
-    )
-
-    df = df.assign(
+def _typed(df: pd.DataFrame) -> pd.DataFrame:
+    return df.assign(
         Tested=df["Tested"].eq("Yes"),
         Date=pd.to_datetime(df["Date"], format="%Y-%m-%d"),
     ).astype(dict.fromkeys(ATTEMPTS, float))
 
-    df = _resolve_same_day(df)
+
+def clean(raw: pd.DataFrame) -> pd.DataFrame:
+    """Filter, type and deduplicate raw results; returns rows sorted by Name and Date.
+
+    Every best lift that is given must be at least MIN_LIFT_KG (lighter ones are entry errors).
+    """
+    best = raw[list(LIFT_COLUMNS.values())]
+    df = raw[
+        (raw["Event"] == "SBD")
+        & _in_scope(raw)
+        & (raw["TotalKg"] >= MIN_TOTAL_KG)
+        & ~(best < MIN_LIFT_KG).any(axis=1)
+    ].drop(columns="Event")
+
+    df = _resolve_same_day(_typed(df))
+    # A name recorded as both sexes is probably two people sharing it: drop the whole name.
+    sexes = df.groupby("Name")["Sex"].nunique()
+    df = df[~df["Name"].isin(sexes.index[sexes > 1])]
 
     df = df.astype({col: "category" for col in CATEGORICAL})
     return df.sort_values(["Name", "Date"]).reset_index(drop=True)
@@ -163,14 +181,17 @@ def clean_single(raw: pd.DataFrame, sbd_clean: pd.DataFrame) -> pd.DataFrame:
     columns are NaN.
     """
     df = raw.loc[
-        raw["Event"].isin(SINGLE_EVENTS) & _in_scope(raw) & raw["Name"].isin(sbd_clean["Name"]),
+        raw["Event"].isin(SINGLE_EVENTS)
+        & _in_scope(raw)
+        & raw["TotalKg"].notna()
+        & raw["Name"].isin(sbd_clean["Name"]),
         SINGLE_COLUMNS,
     ]
     valid = pd.Series(True, index=df.index)
     lifts = {}
     for letter, column in LIFT_COLUMNS.items():
         in_event = df["Event"].str.contains(letter)
-        valid &= ~in_event | (df[column] >= MIN_SINGLE_LIFT_KG)
+        valid &= ~in_event | (df[column] >= MIN_LIFT_KG)
         for lift_column in [column, *ATTEMPT_COLUMNS[letter]]:
             lifts[lift_column] = df[lift_column].astype(float).where(in_event)
     df = df.assign(**lifts)[valid]
@@ -190,9 +211,64 @@ def clean_single(raw: pd.DataFrame, sbd_clean: pd.DataFrame) -> pd.DataFrame:
     # full-power history has already passed the collision check).
     df = df.drop_duplicates(["Name", "Date", "Event", "TotalKg"])
     df = df[~df.duplicated(["Name", "Date", "Event"], keep=False)]
+    df = df.drop(index=_repeated_single_results(df))
 
     df = df.astype({col: "category" for col in ["Sex", "Event", "Equipment", "Federation"]})
     return df.sort_values(["Name", "Date"], kind="stable").reset_index(drop=True)
+
+
+def _repeated_single_results(df: pd.DataFrame) -> pd.Index:
+    """Rows that repeat part of another event on the same day (e.g. a bench-only entry with
+    the same bench as the lifter's bench+deadlift entry): the same performance listed twice."""
+    same_day = df[df.duplicated(["Name", "Date"], keep=False)]
+    pairs = same_day.reset_index().merge(
+        same_day.reset_index(), on=["Name", "Date"], suffixes=("", "_other")
+    )
+    pairs = pairs[pairs["index"] != pairs["index_other"]]
+    repeated = pd.Series(True, index=pairs.index)
+    for letter, column in LIFT_COLUMNS.items():
+        in_event = pairs["Event"].astype(str).str.contains(letter)
+        in_other = pairs["Event_other"].astype(str).str.contains(letter)
+        same = pairs[column] == pairs[f"{column}_other"]
+        repeated &= ~in_event | (in_other & same)
+    # Rows of different events can't be equal, so a row is never dropped for its own twin.
+    return pd.Index(pairs.loc[repeated, "index"].unique())
+
+
+def clean_bombed(raw: pd.DataFrame, sbd_clean: pd.DataFrame) -> pd.DataFrame:
+    """Full-power results without a total because a lift had three recorded misses (bombed
+    out); for the attempt models only. Rows sorted by Name and Date, one per lifter and day.
+
+    Same scope filters as clean(), except the total. Kept only for lifters in `sbd_clean` or
+    without any in-scope total (so names dropped as collisions stay dropped), and not on the
+    day of one of the lifter's full-power results.
+    """
+    with_total = raw.loc[(raw["Event"] == "SBD") & _in_scope(raw) & raw["TotalKg"].notna()]
+    dropped_names = pd.Index(with_total["Name"].unique()).difference(sbd_clean["Name"].unique())
+    df = raw[
+        (raw["Event"] == "SBD")
+        & _in_scope(raw)
+        & raw["TotalKg"].isna()
+        & ~raw["Name"].isin(dropped_names)
+    ].drop(columns="Event")
+    bombed = pd.Series(False, index=df.index)
+    for columns in ATTEMPT_COLUMNS.values():
+        attempts = df[columns].astype(float)
+        bombed |= (attempts < 0).all(axis=1)  # three recorded misses (NaN compares False)
+    df = _typed(df[bombed])
+    sbd_days = pd.MultiIndex.from_frame(sbd_clean[["Name", "Date"]])
+    df = df[~pd.MultiIndex.from_frame(df[["Name", "Date"]]).isin(sbd_days)]
+    preference = df["Equipment"].map({e: i for i, e in enumerate(EQUIPMENT_PREFERENCE)})
+    df = (
+        df.assign(_preference=preference)
+        .sort_values("_preference", kind="stable")
+        .drop_duplicates(["Name", "Date"])
+        .drop(columns="_preference")
+    )
+    sexes = df.groupby("Name")["Sex"].nunique()  # as in clean(): probably two people
+    df = df[~df["Name"].isin(sexes.index[sexes > 1])]
+    df = df.astype({col: "category" for col in CATEGORICAL})
+    return df.sort_values(["Name", "Date"]).reset_index(drop=True)
 
 
 def main() -> None:
@@ -216,6 +292,10 @@ def main() -> None:
     single.to_parquet(args.single_output, index=False)
     print(f"{len(single):,} single-lift rows, {single['Name'].nunique():,} lifters")
     print(f"written to {args.single_output}")
+    print("Cleaning bombed-out results (for the attempt models) ...", flush=True)
+    bombed = clean_bombed(raw, df)
+    bombed.to_parquet(BOMBED_PARQUET, index=False)
+    print(f"{len(bombed):,} bombed-out rows written to {BOMBED_PARQUET}")
 
 
 if __name__ == "__main__":

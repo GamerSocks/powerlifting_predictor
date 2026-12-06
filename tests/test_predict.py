@@ -5,6 +5,7 @@ import pytest
 from powerlifting_predictor.predict import (
     TargetMeet,
     _build_frames,
+    _unusual_weight_warning,
     fill_from_last_meet,
     meet_state,
 )
@@ -166,3 +167,11 @@ def test_next_attempt_end_to_end():
     assert second is not None and second.attempt == 2 and second.weight >= opener.weight
     chances = [second.chance[w] for w in sorted(second.chance)]
     assert chances == sorted(chances, reverse=True)  # heavier is never more likely
+
+
+def test_unusual_weight_warning():
+    assert _unusual_weight_warning(None, 100, 110) is None
+    assert _unusual_weight_warning(105.0, 100, 110) is None
+    assert _unusual_weight_warning(110.0, 100, 110) is None  # bounds are usual
+    assert "too optimistic" in (_unusual_weight_warning(115.0, 100, 110) or "")
+    assert "lighter" in (_unusual_weight_warning(95.0, 100, 110) or "")

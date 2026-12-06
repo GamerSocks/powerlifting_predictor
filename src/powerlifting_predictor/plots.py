@@ -41,6 +41,12 @@ COMPARISONS = [
         "clip_dedup",
         "wider clipping and same-day rule",
         RESULTS_DIR / "before_clip_dedup",
+        RESULTS_DIR / "before_data_fixes",
+    ),
+    (
+        "data_fixes",
+        "reviewer's data fixes",
+        RESULTS_DIR / "before_data_fixes",
         RESULTS_DIR,
     ),
 ]
