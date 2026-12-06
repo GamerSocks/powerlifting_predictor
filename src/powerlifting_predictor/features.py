@@ -44,6 +44,8 @@ TARGET_INPUTS = [
     "Tested",
     "BodyweightKg",
     "Age",
+    "AgeApprox",
+    "Year",
 ]
 HISTORY_FEATURES = [
     "n_prev",
@@ -73,10 +75,34 @@ HISTORY_POINTERS = ["hist_end", "hist_len"]
 DAYS_PER_YEAR = 365.25
 # Shorter spans make the per-year gain explode (e.g. two meets a week apart).
 MIN_GAIN_SPAN_YEARS = 90 / DAYS_PER_YEAR
+# Class upper bound that means "and older", e.g. "80-999".
+OPEN_ENDED_AGE = 999
+OPEN_ENDED_AGE_SPAN = 2.5
 
 
 def _days(delta: pd.Series) -> pd.Series:
     return delta.dt.days.astype(float)
+
+
+def fractional_year(dates: pd.Series) -> pd.Series:
+    """Calendar year of each date with the elapsed part of the year, e.g. 2024-07-02 -> 2024.5."""
+    days_in_year = np.where(dates.dt.is_leap_year, 366.0, 365.0)
+    return dates.dt.year + (dates.dt.day_of_year - 1) / days_in_year
+
+
+def class_midpoint(classes: pd.Series) -> pd.Series:
+    """Midpoint of "lo-hi" age classes; lo + 2.5 when open-ended; NaN if unparsable."""
+    bounds = classes.astype(object).astype(str).str.extract(r"^(\d+)-(\d+)$").astype(float)
+    lo, hi = bounds[0], bounds[1]
+    return ((lo + hi) / 2).where(hi < OPEN_ENDED_AGE, lo + OPEN_ENDED_AGE_SPAN)
+
+
+def fill_age(df: pd.DataFrame) -> pd.DataFrame:
+    """Age, filled from AgeClass, else BirthYearClass, where missing; AgeApprox flags fills."""
+    from_class = class_midpoint(df["AgeClass"]).fillna(class_midpoint(df["BirthYearClass"]))
+    age = df["Age"].fillna(from_class)
+    approx = (df["Age"].isna() & age.notna()).astype(float)
+    return pd.DataFrame({"Age": age, "AgeApprox": approx}, index=df.index)
 
 
 def attempt_features(meets: pd.DataFrame) -> pd.DataFrame:
@@ -165,6 +191,8 @@ def build_examples(clean: pd.DataFrame, history: pd.DataFrame) -> pd.DataFrame:
     `history` is `build_history(clean, single)`; the examples point into it.
     """
     df = clean.reset_index(drop=True)
+    df[["Age", "AgeApprox"]] = fill_age(df)
+    df["Year"] = fractional_year(df["Date"])
     by_lifter = df.groupby("Name", sort=False)
 
     n_prev = by_lifter.cumcount()

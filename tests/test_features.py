@@ -13,6 +13,9 @@ from powerlifting_predictor.features import (
     attempt_features,
     build_examples,
     build_history,
+    class_midpoint,
+    fill_age,
+    fractional_year,
 )
 
 
@@ -34,6 +37,8 @@ def _clean() -> pd.DataFrame:
             "Tested": [True, False, True, True],
             "BodyweightKg": [90.0, 92.0, 95.0, 60.0],
             "Age": [20.0, 21.0, np.nan, 30.0],
+            "AgeClass": np.nan,
+            "BirthYearClass": np.nan,
             **dict.fromkeys(ATTEMPTS, np.nan),
         }
     )
@@ -268,3 +273,50 @@ def test_prev_attempt_features_come_from_the_previous_sbd_meet():
     assert third["prev_squat_made"] == 3.0
     assert third["prev_squat_missed_above"] == 0.0
     assert np.isnan(third["prev_bench_made"])
+
+
+def test_fractional_year():
+    dates = pd.Series(pd.to_datetime(["2024-01-01", "2024-07-02", "2023-12-31"]))
+    years = fractional_year(dates).tolist()
+    assert years == pytest.approx([2024.0, 2024.5, 2023 + 364 / 365])
+
+
+def test_year_in_examples(examples):
+    assert examples["Year"].tolist() == pytest.approx([2020.0, 2021.0, 2022.0, 2021 + 151 / 365])
+
+
+@pytest.mark.parametrize(
+    ("label", "midpoint"),
+    [("40-44", 42.0), ("40-49", 44.5), ("80-999", 82.5), ("70-999", 72.5), ("5-12", 8.5)],
+)
+def test_class_midpoint(label, midpoint):
+    assert class_midpoint(pd.Series([label])).item() == midpoint
+
+
+def test_class_midpoint_garbage_is_nan():
+    classes = pd.Series(["Open", "", "40+", np.nan, None, "40-44-49"], dtype=object)
+    assert class_midpoint(classes).isna().all()
+    assert class_midpoint(pd.Series(["40-44", np.nan], dtype="category")).tolist()[0] == 42.0
+
+
+def test_fill_age():
+    df = pd.DataFrame(
+        {
+            "Age": [25.0, np.nan, np.nan, np.nan, np.nan],
+            "AgeClass": ["40-44", "40-44", np.nan, "Open", np.nan],
+            "BirthYearClass": ["50-59", "50-59", "50-59", "70-999", np.nan],
+        }
+    ).astype({"AgeClass": "category", "BirthYearClass": "category"})
+    filled = fill_age(df)
+    assert filled["Age"].tolist()[:4] == [25.0, 42.0, 54.5, 72.5]
+    assert np.isnan(filled["Age"].iloc[4])
+    assert filled["AgeApprox"].tolist() == [0.0, 1.0, 1.0, 1.0, 0.0]
+
+
+def test_age_fill_in_examples():
+    clean = _clean()
+    clean["AgeClass"] = ["35-39", np.nan, "20-23", np.nan]
+    examples = _build(clean)
+    assert examples["Age"].tolist() == [20.0, 21.0, 21.5, 30.0]  # given ages are kept
+    assert examples["AgeApprox"].tolist() == [0.0, 0.0, 1.0, 0.0]
+    assert "AgeClass" not in examples and "BirthYearClass" not in examples

@@ -107,3 +107,29 @@ def test_sequence_model_requires_sequence():
     model = LiftModel(4, [3, 5], MEAN, STD, n_step_features=6)
     with pytest.raises(AssertionError):
         model(*_inputs())
+
+
+def test_calibration_hits_the_target_coverage_per_segment():
+    import numpy as np
+    import pandas as pd
+
+    from powerlifting_predictor.train import INTERVAL_LEVEL, calibrate, fit_calibration
+
+    rng = np.random.default_rng(0)
+    n = 4000
+    is_new = np.arange(n) % 2 == 0
+    error = rng.normal(size=n) * np.where(is_new, 3.0, 1.0)  # new lifters: intervals too narrow
+    part = pd.DataFrame({"TotalKg": 500.0 + error, "n_prev": np.where(is_new, 0, 2)})
+    mean = torch.full((n, 4), 500.0)
+    preds = {"mean": mean, "low": mean - 1.2816, "high": mean + 1.2816}  # 80% for sd 1
+    calibration = fit_calibration(preds, part)
+    assert calibration["new"] == pytest.approx(3.0, rel=0.1)
+    assert calibration["returning"] == pytest.approx(1.0, rel=0.1)
+    out = calibrate(preds, part, calibration)
+    inside = (part["TotalKg"] >= out["low"][:, 3].numpy()) & (
+        part["TotalKg"] <= out["high"][:, 3].numpy()
+    )
+    for segment in [is_new, ~is_new]:
+        assert inside[segment].mean() == pytest.approx(INTERVAL_LEVEL, abs=0.01)
+    assert torch.equal(out["mean"], mean)
+    assert calibrate(preds, part, None) is preds

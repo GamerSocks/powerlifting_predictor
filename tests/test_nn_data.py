@@ -33,6 +33,8 @@ def _examples(n: int = 4, seed: int = 0) -> pd.DataFrame:
             "Tested": [True, False] * (n // 2),
             "BodyweightKg": np.linspace(60.0, 120.0, n),
             "Age": np.linspace(20.0, 40.0, n),
+            "AgeApprox": [0.0, 1.0] * (n // 2),
+            "Year": np.linspace(2000.0, 2023.9, n),
             **{c: rng.normal(size=n) for c in HISTORY_FEATURES},
         }
     )
@@ -148,3 +150,22 @@ def test_subset_and_pickle(train):
     assert torch.equal(t.num, pre.transform(train).num)
     sub = t.subset(torch.tensor([3, 5]))
     assert len(sub) == 2 and torch.equal(sub.cat, t.cat[[3, 5]])
+
+
+def test_year_beyond_train_range_is_clipped_to_train_max(train):
+    pre = Preprocessor().fit(train)
+    j = _col("Year")
+    test = _examples(2)
+    test["Year"] = [2030.0, float(train["Year"].max())]
+    t = pre.transform(test)
+    assert t.num[0, j] == t.num[1, j]
+    assert t.num[0, j].item() == pytest.approx((pre.hi[j] - pre.mean[j]) / pre.std[j], rel=1e-5)
+
+
+@pytest.mark.parametrize(("group", "columns"), [("date", ["Year"]), ("age", ["Age", "AgeApprox"])])
+def test_hide_date_and_age_groups(train, group, columns):
+    t = Preprocessor().fit(train).transform(train)
+    hidden = hide_groups(t, [group])
+    for c in columns:
+        assert c in HIDEABLE_GROUPS[group]
+        assert (hidden.num[:, _col(c)] == 0).all() and (hidden.missing[:, _col(c)] == 1).all()

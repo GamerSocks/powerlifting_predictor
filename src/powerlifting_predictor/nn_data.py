@@ -24,8 +24,8 @@ HIDEABLE_GROUPS: dict[str, list[str]] = {
     "country": ["Country"],
     "tested": ["Tested"],
     "bodyweight": ["BodyweightKg"],
-    "age": ["Age"],
-    "date": ["days_since_prev", "days_since_first"],
+    "age": ["Age", "AgeApprox"],
+    "date": ["Year", "days_since_prev", "days_since_first"],
 }
 CLIP_QUANTILES = (0.005, 0.995)
 

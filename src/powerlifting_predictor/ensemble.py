@@ -28,6 +28,7 @@ from powerlifting_predictor.train import (
     PREDICTED,
     RESULTS_DIR,
     SCENARIOS,
+    calibrate,
     evaluate,
 )
 
@@ -51,14 +52,17 @@ def load_neural(name: str, df: pd.DataFrame, device):
     history = checkpoint["history"]
     if history is not None:
         history.prepare(pd.read_parquet(HISTORY_PARQUET), df)
-    args = SimpleNamespace(history_len=checkpoint["history_len"])
+    args = SimpleNamespace(
+        history_len=checkpoint["history_len"], calibration=checkpoint.get("calibration")
+    )
     return model, checkpoint["preprocessor"].transform(df), history, args
 
 
-def neural_predictions(loaded, rows: np.ndarray, device, groups=()):
-    """Mean, low and high per row (index = rows) and target, with the given groups hidden."""
+def neural_predictions(loaded, df: pd.DataFrame, rows: np.ndarray, device, groups=()):
+    """Calibrated mean, low and high per row (index = rows) and target, groups hidden."""
     model, data, history, args = loaded
     _, preds = evaluate(model, data, torch.tensor(rows), history, args, device, groups)
+    preds = calibrate(preds, df.iloc[rows], args.calibration)
     return {k: pd.DataFrame(v.numpy(), index=rows, columns=COLUMNS) for k, v in preds.items()}
 
 
@@ -84,7 +88,7 @@ def main() -> None:
     print(f"Predicting with {args.model} ...", flush=True)
     loaded = load_neural(args.model, df, device)
     rows = lgb.index.to_numpy()
-    nn = neural_predictions(loaded, rows, device)
+    nn = neural_predictions(loaded, df, rows, device)
 
     print("Choosing weights on val ...", flush=True)
     is_val = held["split"] == "val"
@@ -113,7 +117,7 @@ def main() -> None:
             preds = ensemble
         elif not uses_lightgbm(groups):
             print(f"  {scenario}: neural model only (fallback)", flush=True)
-            preds = neural_predictions(loaded, rows, device, groups)
+            preds = neural_predictions(loaded, df, rows, device, groups)
         else:  # would need LightGBM predictions with these inputs hidden
             raise ValueError(f"scenario {scenario!r} is not supported by the ensemble evaluation")
         for split in ["val", "test"]:

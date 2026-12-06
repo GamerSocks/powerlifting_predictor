@@ -2,6 +2,7 @@
 
 Trains on "train" rows with random input hiding, halves the learning rate when validation
 NLL stops improving, early-stops on validation NLL, then
+calibrates the 80% intervals on val (one width factor each for new and returning lifters),
 reports MAE, RMSE and 80% interval coverage per target on val and test, with all inputs
 given and with typical inputs hidden. With --history-len > 0, a GRU also reads each
 lifter's most recent meets (the "_seq" model). Writes results/<name>.csv and the per-epoch
@@ -106,13 +107,40 @@ def evaluate(model, data, idx, history, args, device, groups=()):
     return loss / len(idx), preds
 
 
-def results_table(model, name: str, df, data, splits: dict, history, args, device):
+def fit_calibration(preds: dict[str, torch.Tensor], part: pd.DataFrame) -> dict[str, float]:
+    """Interval width factor per lifter segment so that INTERVAL_LEVEL of the totals in `part`
+    (validation rows) fall inside: the INTERVAL_LEVEL quantile of |error| / half-width."""
+    mean, high = preds["mean"][:, -1].numpy(), preds["high"][:, -1].numpy()
+    ratio = np.abs(part["TotalKg"].to_numpy() - mean) / (high - mean)
+    is_new = part["n_prev"].to_numpy() == 0
+    return {
+        "returning": float(np.quantile(ratio[~is_new], INTERVAL_LEVEL)),
+        "new": float(np.quantile(ratio[is_new], INTERVAL_LEVEL)),
+    }
+
+
+def calibrate(preds: dict[str, torch.Tensor], part: pd.DataFrame, calibration: dict | None):
+    """Widen or narrow each row's intervals by its segment's factor (all lifts and the total)."""
+    if calibration is None:
+        return preds
+    is_new = torch.as_tensor(part["n_prev"].to_numpy() == 0)
+    factor = torch.where(is_new, calibration["new"], calibration["returning"])[:, None]
+    mean = preds["mean"]
+    return {
+        "mean": mean,
+        "low": mean - factor * (mean - preds["low"]),
+        "high": mean + factor * (preds["high"] - mean),
+    }
+
+
+def results_table(model, name, df, data, splits: dict, history, args, device, calibration):
     tables = []
     for scenario, groups in tqdm(SCENARIOS.items(), desc="Evaluating", unit="scenario"):
         for split, idx in splits.items():
             split_nll, preds = evaluate(model, data, idx, history, args, device, groups)
             print(f"  {scenario:>22} {split:>4}  NLL {split_nll:.3f}", flush=True)
             part = df.iloc[idx.numpy()]
+            preds = calibrate(preds, part, calibration)
             for col, target in enumerate(PREDICTED):
                 pred, low, high = (
                     pd.Series(preds[k][:, col].numpy(), index=part.index)
@@ -235,6 +263,9 @@ def main() -> None:
                 break
     assert best_state is not None, "train for at least one epoch"
     model.load_state_dict(best_state)
+    _, val_preds = evaluate(model, data, splits["val"], history, args, device)
+    calibration = fit_calibration(val_preds, df.iloc[splits["val"].numpy()])
+    print(f"Interval calibration factors (val): {calibration}", flush=True)
     RESULTS_DIR.mkdir(exist_ok=True)
     pd.DataFrame(epoch_log).to_csv(history_csv, index=False)
 
@@ -246,12 +277,13 @@ def main() -> None:
             "preprocessor": pre,
             "history": history,  # stats only; call prepare(df) after loading
             "history_len": args.history_len,
+            "calibration": calibration,  # interval width factor per segment, see calibrate()
         },
         checkpoint,
     )
     print(f"Best val NLL {best_nll:.3f}; model saved to {checkpoint}", flush=True)
 
-    table = results_table(model, name, df, data, splits, history, args, device)
+    table = results_table(model, name, df, data, splits, history, args, device, calibration)
     print(table[table.scenario == "all_inputs"].to_string(index=False, float_format="%.2f"))
     table.to_csv(RESULTS_DIR / f"{name}.csv", index=False, float_format="%.3f")
     print(f"Results written to {RESULTS_DIR / f'{name}.csv'}")
