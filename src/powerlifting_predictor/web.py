@@ -210,13 +210,14 @@ def targets(request: PredictRequest, sbd: pd.DataFrame) -> list[tuple[str, Targe
 
 def rows(prediction: Prediction) -> list[dict]:
     """One table row per lift and the total."""
+    done = [*prediction.known, *(["total"] if len(prediction.known) == 3 else [])]
     table = []
     for row in ROWS:
         out = row in prediction.bombed or (row == "total" and bool(prediction.bombed))
         table.append(
             {
                 "lift": row,
-                "status": "bombed" if out else "done" if row in prediction.known else "predicted",
+                "status": "bombed" if out else "done" if row in done else "predicted",
                 "centre": None if out else prediction.mean[row],
                 "ranges": []
                 if out

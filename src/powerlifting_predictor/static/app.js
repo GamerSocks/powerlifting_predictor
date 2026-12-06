@@ -219,6 +219,8 @@ function showAttempt(next) {
 
 async function update() {
   const request = ++latest;
+  const all = Object.values(boxes).flat();
+  $("lights").hidden = !(live && all.every(({ button }) => button.dataset.state === "made")); // 9/9
   $("error").textContent = "";
   if (!lifter) {
     $("output").replaceChildren(el("p", "Choose a lifter to see the prediction.", { className: "hint" }));

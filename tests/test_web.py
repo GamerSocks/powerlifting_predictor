@@ -153,6 +153,11 @@ def test_predict_from_csv_live(client):
     assert rows["bench"]["ranges"][2][0] >= 67.5  # already made
     assert after["next_attempt"]["attempt"] == 2 and after["next_attempt"]["declared"] == 72.5
 
+    nine = {"squat": [125, 130, 135], "bench": [65, 70, 72.5], "deadlift": [150, 160, 165]}
+    finished = client.post("/api/predict", json={**body, "attempts": nine}).json()
+    assert {r["status"] for r in finished["runs"][0]["rows"]} == {"done"}
+    assert finished["runs"][0]["rows"][3]["centre"] == 372.5 and not finished["next_attempt"]
+
     bombed = client.post("/api/predict", json={**body, "attempts": {"squat": [-130] * 3}}).json()
     assert [r["status"] for r in bombed["runs"][0]["rows"]] == [
         "bombed",
