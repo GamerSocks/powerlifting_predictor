@@ -6,7 +6,7 @@ This file provides guidance to agents when working with code in this repository.
 
 Predict a lifter's future powerlifting total from OpenPowerlifting data (see README.md). MIT licensed.
 
-**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented and trained. The sequence model (GRU over past meets) is trained and is the best model so far (`nn_studentt_seq`). The ensemble of it with LightGBM (`ensemble.py`) is slightly better still when all inputs are known. Single-lift meets are part of the history (22% of examples gain extra history), and LightGBM, the sequence model and the ensemble are retrained on it. Attempt features are implemented but the models are not yet retrained on them (old sequence checkpoints are incompatible: step features changed). `nn_normal`, `nn_studentt` and `nn_studentt_seq_big` results are still from before single-lift history. Next: retrain with attempt features and compare, then an inference/prediction command. Later: attempts as inputs, and an inference/prediction command. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
+**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented and trained. The sequence model (GRU over past meets) is trained and is the best model so far (`nn_studentt_seq`). The ensemble of it with LightGBM (`ensemble.py`) is slightly better still when all inputs are known. Single-lift meets are part of the history (22% of examples gain extra history), and LightGBM, the sequence model and the ensemble are retrained on it. Attempt features are added and trained, with little effect (see below). `nn_normal`, `nn_studentt` and `nn_studentt_seq_big` results are still from before single-lift history. Next: possibly measure run-to-run noise (second seed), then an inference/prediction command. Later: attempts as inputs, and an inference/prediction command. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
 
 - `clean.py`: raw CSV → `data/processed/sbd_clean.parquet` (one row per lifter per full-power meet, sorted by `Name`, `Date`) and `data/processed/single_clean.parquet` (single-lift meets: bench-only, deadlift-only, bench+deadlift, …). Single-lift meets use the same scope filters, keep only lifters who also have full-power meets, require each lift of the event to be at least 20 kg, and drop results on the same day as one of the lifter's full-power meets.
 - `splits.py`: `assign_split(df)` labels each row (a prediction target) as `train`, `val` or `test`.
@@ -78,7 +78,7 @@ uv run python -m powerlifting_predictor.plots      # PNGs from results/*.csv int
   - Every lifter's first meet is also a new-lifter example; about half the lifters have only one meet.
 - **Baselines first:** "last total", "last total plus average progression", and LightGBM. The neural model has to beat them.
 
-## Attempt features (implemented; models not yet retrained on them)
+## Attempt features (implemented and trained; little effect)
 
 Attempts are recorded for about 63% of full-power results in scope (87% since 2020). The best lift is a censored measure of capacity: after 3/3 the true maximum may be higher, and a missed heavier attempt (35–52% of results, median 5% above the best) bounds it from above.
 
@@ -88,6 +88,7 @@ Attempts are recorded for about 63% of full-power results in scope (87% since 20
 - Implementation: `clean.py` carries the first three attempts of each lift (`ATTEMPT_COLUMNS`). `features.attempt_features` computes per meet `{lift}_made` (successful among recorded attempts; NaN if none recorded) and `{lift}_missed_above` (NaN if unknown), stored in the history table. `prev_{lift}_made` and `prev_{lift}_missed_above` (from the previous full-power meet) are summary features. An attempt weight of 0 counts as unrecorded.
 - In the sequence steps, made is divided by 3 and the gap is scaled by 10 and capped at a 30% gap (some huge gaps are token openers, others entry errors such as pounds entered as kg). About 3–5% of meets record only 1–2 attempts of a lift; made then counts among the recorded ones.
 - Results from before are kept in `results/before_attempts/` for the comparison plot.
+- **Effect (test, total MAE):** ensemble 31.90 → 31.93; sequence model returning 20.91 → 20.92, new lifters 57.46 → 57.84 (same direction on val). Per lift for returning lifters it improved slightly (LightGBM about −0.1 kg, ~1%; sequence model −0.03 to −0.06). Sequence-model val NLL improved (11.566 → 11.546). Likely little new information beyond the sequence of results itself. Run-to-run noise of a training run is not yet measured, so differences of a few tenths of a kg are not conclusive.
 
 ## Later goal: live predictions during a meet
 
