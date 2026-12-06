@@ -8,6 +8,8 @@ lifter's most recent meets (the "_seq" model). Writes results/<name>.csv and the
 results/<name>_history.csv. Run as:
 
     uv run python -m powerlifting_predictor.train --dist studentt [--history-len 16]
+
+Add --resume (with the same flags) to continue a saved model for --epochs more epochs.
 """
 
 import argparse
@@ -133,7 +135,9 @@ def main() -> None:
         "--lr-patience", type=int, default=1, help="epochs without improvement before halving lr"
     )
     parser.add_argument("--batch-size", type=int, default=4096)
-    parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument(
+        "--lr", type=float, help="initial learning rate (default 1e-3; with --resume, the last one)"
+    )
     parser.add_argument("--weight-decay", type=float, default=0.01)
     parser.add_argument("--hide-prob", type=float, default=0.15)
     parser.add_argument("--train-rows", type=int, help="subsample training rows (quick trials)")
@@ -145,6 +149,11 @@ def main() -> None:
     parser.add_argument("--layers", type=int, default=3, help="MLP depth")
     parser.add_argument("--history-dim", type=int, default=64, help="GRU state size")
     parser.add_argument("--name-suffix", default="", help="appended to the model name")
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="continue training the saved checkpoint of this model for --epochs more epochs",
+    )
     args = parser.parse_args()
 
     torch.manual_seed(args.seed)
@@ -160,35 +169,51 @@ def main() -> None:
         idx["train"] = idx["train"][: args.train_rows]
     train_df = df.iloc[idx["train"].numpy()]
 
+    checkpoint = CHECKPOINT_DIR / f"{name}.pt"
+    history_csv = RESULTS_DIR / f"{name}_history.csv"
     print("Preparing tensors ...", flush=True)
-    pre = Preprocessor().fit(train_df)
+    saved = None
+    if args.resume:
+        # Reuse the saved preprocessing and architecture; the optimizer state starts fresh.
+        saved = torch.load(checkpoint, weights_only=False, map_location=device)
+        assert saved["history_len"] == args.history_len, "use the flags of the original run"
+        pre, history, model_kwargs = saved["preprocessor"], saved["history"], saved["kwargs"]
+    else:
+        pre = Preprocessor().fit(train_df)
+        history = MeetHistory().fit(train_df) if args.history_len else None
+        model_kwargs: dict[str, Any] = dict(
+            n_numeric=len(NUMERIC),
+            cardinalities=pre.cardinalities,
+            target_mean=pre.target_mean,
+            target_std=pre.target_std,
+            dist=args.dist,
+            n_step_features=len(STEP_FEATURES) if args.history_len else 0,
+            hidden=args.hidden,
+            n_layers=args.layers,
+            history_dim=args.history_dim,
+        )
     data = pre.transform(df)
-    history = None
-    if args.history_len:
-        history = MeetHistory().fit(train_df)
+    if history is not None:
         history.prepare(pd.read_parquet(HISTORY_PARQUET), df)
     splits = {s: idx[s] for s in ["val", "test"]}
 
-    model_kwargs: dict[str, Any] = dict(
-        n_numeric=len(NUMERIC),
-        cardinalities=pre.cardinalities,
-        target_mean=pre.target_mean,
-        target_std=pre.target_std,
-        dist=args.dist,
-        n_step_features=len(STEP_FEATURES) if args.history_len else 0,
-        hidden=args.hidden,
-        n_layers=args.layers,
-        history_dim=args.history_dim,
-    )
     model = LiftModel(**model_kwargs).to(device)
-    optimizer = torch.optim.AdamW(param_groups(model, args.weight_decay), lr=args.lr)
+    best_nll, best_state, stale = float("inf"), None, 0
+    epoch_log, lr = [], args.lr or 1e-3
+    if saved is not None:
+        model.load_state_dict(saved["state"])
+        epoch_log = pd.read_csv(history_csv).to_dict("records")
+        lr = args.lr or epoch_log[-1]["lr"]
+        best_nll, _ = evaluate(model, data, splits["val"], history, args, device)
+        best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
+        print(f"Resuming after epoch {len(epoch_log)}: val NLL {best_nll:.3f}, lr {lr:.1e}")
+    optimizer = torch.optim.AdamW(param_groups(model, args.weight_decay), lr=lr)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
         optimizer, factor=0.5, patience=args.lr_patience
     )
 
-    best_nll, best_state, stale = float("inf"), None, 0
-    epoch_log = []
-    for epoch in range(1, args.epochs + 1):
+    first = len(epoch_log) + 1
+    for epoch in range(first, first + args.epochs):
         train_nll = train_epoch(
             model, optimizer, data, idx["train"], history, args, device, f"Epoch {epoch}"
         )
@@ -211,10 +236,9 @@ def main() -> None:
     assert best_state is not None, "train for at least one epoch"
     model.load_state_dict(best_state)
     RESULTS_DIR.mkdir(exist_ok=True)
-    pd.DataFrame(epoch_log).to_csv(RESULTS_DIR / f"{name}_history.csv", index=False)
+    pd.DataFrame(epoch_log).to_csv(history_csv, index=False)
 
     CHECKPOINT_DIR.mkdir(exist_ok=True)
-    checkpoint = CHECKPOINT_DIR / f"{name}.pt"
     torch.save(
         {
             "state": best_state,
