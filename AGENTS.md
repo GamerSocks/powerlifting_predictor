@@ -6,7 +6,7 @@ This file provides guidance to agents when working with code in this repository.
 
 Predict a lifter's future powerlifting total from OpenPowerlifting data (see README.md). MIT licensed.
 
-**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented and trained. The sequence model (GRU over past meets) is trained and is the best model so far (`nn_studentt_seq`). The ensemble of it with LightGBM (`ensemble.py`) is slightly better still when all inputs are known. Single-lift meets are part of the history (22% of examples gain extra history), and LightGBM, the sequence model and the ensemble are retrained on it. Attempt features are added and trained, with little effect (see below). `nn_normal`, `nn_studentt` and `nn_studentt_seq_big` results are still from before single-lift history. Attempt features are kept in both models (decision: returning lifters matter most, and they gain slightly; the small cost for new lifters is accepted). Calendar year, the age fallback and per-segment interval calibration are in and trained (see Results). Next: an inference/prediction command. Later: attempts as inputs, and an inference/prediction command. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
+**Status:** data pipeline, baselines and the first PyTorch model (summary features + MLP) are implemented and trained. The sequence model (GRU over past meets) is trained and is the best model so far (`nn_studentt_seq`). The ensemble of it with LightGBM (`ensemble.py`) is slightly better still when all inputs are known. Single-lift meets are part of the history (22% of examples gain extra history), and LightGBM, the sequence model and the ensemble are retrained on it. Attempt features are added and trained, with little effect (see below). `nn_normal`, `nn_studentt` and `nn_studentt_seq_big` results are still from before single-lift history. Attempt features are kept in both models (decision: returning lifters matter most, and they gain slightly; the small cost for new lifters is accepted). Calendar year, the age fallback, per-segment interval calibration, the same-day equipment rule and wide clipping for strength features are in and trained (see Results). Next: an inference/prediction command. Later: attempts as inputs, and an inference/prediction command. Package code lives in `src/powerlifting_predictor/`, tests in `tests/`. Pipeline:
 
 - `clean.py`: raw CSV → `data/processed/sbd_clean.parquet` (one row per lifter per full-power meet, sorted by `Name`, `Date`) and `data/processed/single_clean.parquet` (single-lift meets: bench-only, deadlift-only, bench+deadlift, …). Single-lift meets use the same scope filters, keep only lifters who also have full-power meets, require each lift of the event to be at least 20 kg, and drop results on the same day as one of the lifter's full-power meets.
 - `splits.py`: `assign_split(df)` labels each row (a prediction target) as `train`, `val` or `test`.
@@ -104,7 +104,20 @@ Caveats: only final attempt weights are recorded (not changes before the attempt
 
 ## Results (test split, MAE in kg; full tables in `results/*.csv`)
 
-Current models (single-lift history, attempt features, calendar year, age fallback, calibrated intervals):
+Current models (single-lift history, attempt features, calendar year, age fallback, calibrated intervals, same-day equipment rule, wide clipping for strength features):
+
+| Target | LightGBM | NN Student-t + sequence | Ensemble (sequence + LightGBM) |
+|---|---|---|---|
+| Squat | 14.5 | 14.3 | **14.2** |
+| Bench | 8.8 | 8.6 | **8.6** |
+| Deadlift | 14.2 | 14.0 | **14.0** |
+| Total | 32.4 | 31.8 | **31.6** |
+| Total, returning lifters | 21.9 | 20.8 | **20.8** |
+| Total, new lifters | 56.6 | 57.0 | **56.4** |
+
+- **Same-day equipment rule and wider clipping:** the data change (2,212 recovered lifters) made the network about 0.2 kg worse (total 31.62 → 31.82; also on the old lifters alone, and val NLL 11.508 → 11.526), while LightGBM improved slightly (32.61 → 32.43); ensemble 31.49 → 31.58. A diagnostic run with the old narrow clipping on the new data gave the same result (val NLL 11.527), so the clipping is not the cause; the recovered lifters' mixed Raw/Equipped histories are a plausible but unconfirmed reason. **Decision: keep the change** (more faithful to the data; the cost is small). Austin Perkins (Dots ~674 at Sheffield V, 928.5 kg at 73.7 kg) is still underestimated: 870 predicted, about 2.7 SD below; elite outliers regress towards the population.
+
+Previous models (before the same-day rule and wider clipping):
 
 | Target | LightGBM | NN Student-t + sequence | Ensemble (sequence + LightGBM) |
 |---|---|---|---|

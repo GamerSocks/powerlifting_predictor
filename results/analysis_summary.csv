@@ -1,78 +1,78 @@
 analysis,group,metric,value
-model,all,df,6.2615
-residual_correlation,squat-bench,empirical,0.4807
-residual_correlation,squat-bench,model,0.5221
-residual_correlation,squat-deadlift,empirical,0.5884
-residual_correlation,squat-deadlift,model,0.5709
-residual_correlation,bench-deadlift,empirical,0.4294
-residual_correlation,bench-deadlift,model,0.4594
-good_day,squat->bench,slope_empirical,0.4414
-good_day,squat->bench,slope_model,0.5085
-good_day,squat->deadlift,slope_empirical,0.6147
-good_day,squat->deadlift,slope_model,0.5544
-good_day,bench->squat,slope_empirical,0.5236
-good_day,bench->squat,slope_model,0.5198
-good_day,bench->deadlift,slope_empirical,0.4887
-good_day,bench->deadlift,slope_model,0.4581
-live_meet,"returning, before meet",mae,20.5788
-live_meet,"returning, before meet",width,60.0416
-live_meet,"returning, before meet",coverage,0.8010
-live_meet,"new, before meet",mae,56.5934
-live_meet,"new, before meet",width,173.3332
-live_meet,"new, before meet",coverage,0.7835
-live_meet,"returning, after squat",mae,10.9471
-live_meet,"returning, after squat",width,31.6596
-live_meet,"returning, after squat",coverage,0.7742
-live_meet,"new, after squat",mae,19.2159
-live_meet,"new, after squat",width,61.8369
-live_meet,"new, after squat",coverage,0.8036
-live_meet,"returning, after squat + bench",mae,8.3642
-live_meet,"returning, after squat + bench",width,24.3516
-live_meet,"returning, after squat + bench",coverage,0.7791
-live_meet,"new, after squat + bench",mae,13.5536
-live_meet,"new, after squat + bench",width,43.7559
-live_meet,"new, after squat + bench",coverage,0.8046
-experience,n_prev 0,n,98740.0000
-experience,n_prev 0,mae,56.5934
-experience,n_prev 0,half_width,86.6666
-experience,n_prev 0,coverage,0.7835
-experience,n_prev 1,n,56308.0000
-experience,n_prev 1,mae,21.9772
-experience,n_prev 1,half_width,32.5896
-experience,n_prev 1,coverage,0.7952
-experience,n_prev 2,n,38528.0000
-experience,n_prev 2,mae,19.9869
-experience,n_prev 2,half_width,29.4271
-experience,n_prev 2,coverage,0.7973
-experience,n_prev 3,n,28327.0000
-experience,n_prev 3,mae,19.2109
-experience,n_prev 3,half_width,28.6224
-experience,n_prev 3,coverage,0.8031
-experience,n_prev 4,n,21352.0000
-experience,n_prev 4,mae,19.3256
-experience,n_prev 4,half_width,28.2009
-experience,n_prev 4,coverage,0.8059
-experience,n_prev 5,n,16066.0000
-experience,n_prev 5,mae,19.5244
-experience,n_prev 5,half_width,28.1278
-experience,n_prev 5,coverage,0.8024
-experience,n_prev 6,n,12400.0000
-experience,n_prev 6,mae,19.5052
-experience,n_prev 6,half_width,28.3110
-experience,n_prev 6,coverage,0.8010
-experience,n_prev 7,n,9411.0000
-experience,n_prev 7,mae,19.6819
-experience,n_prev 7,half_width,28.6586
-experience,n_prev 7,coverage,0.8086
-experience,n_prev 8,n,7336.0000
-experience,n_prev 8,mae,20.8184
-experience,n_prev 8,half_width,29.3664
-experience,n_prev 8,coverage,0.8064
-experience,n_prev 9,n,5840.0000
-experience,n_prev 9,mae,21.3235
-experience,n_prev 9,half_width,29.7363
-experience,n_prev 9,coverage,0.8043
-experience,n_prev 10+,n,29453.0000
-experience,n_prev 10+,mae,22.0099
-experience,n_prev 10+,half_width,30.9577
-experience,n_prev 10+,coverage,0.8065
+model,all,df,5.9478
+residual_correlation,squat-bench,empirical,0.4878
+residual_correlation,squat-bench,model,0.5185
+residual_correlation,squat-deadlift,empirical,0.5945
+residual_correlation,squat-deadlift,model,0.5757
+residual_correlation,bench-deadlift,empirical,0.4359
+residual_correlation,bench-deadlift,model,0.4715
+good_day,squat->bench,slope_empirical,0.4483
+good_day,squat->bench,slope_model,0.5064
+good_day,squat->deadlift,slope_empirical,0.6180
+good_day,squat->deadlift,slope_model,0.5627
+good_day,bench->squat,slope_empirical,0.5308
+good_day,bench->squat,slope_model,0.5176
+good_day,bench->deadlift,slope_empirical,0.4931
+good_day,bench->deadlift,slope_model,0.4700
+live_meet,"returning, before meet",mae,20.7889
+live_meet,"returning, before meet",width,60.5319
+live_meet,"returning, before meet",coverage,0.8021
+live_meet,"new, before meet",mae,56.9671
+live_meet,"new, before meet",width,173.9724
+live_meet,"new, before meet",coverage,0.7819
+live_meet,"returning, after squat",mae,11.0225
+live_meet,"returning, after squat",width,32.0044
+live_meet,"returning, after squat",coverage,0.7770
+live_meet,"new, after squat",mae,19.2957
+live_meet,"new, after squat",width,62.7952
+live_meet,"new, after squat",coverage,0.8085
+live_meet,"returning, after squat + bench",mae,8.3938
+live_meet,"returning, after squat + bench",width,24.3438
+live_meet,"returning, after squat + bench",coverage,0.7777
+live_meet,"new, after squat + bench",mae,13.6081
+live_meet,"new, after squat + bench",width,44.1463
+live_meet,"new, after squat + bench",coverage,0.8067
+experience,n_prev 0,n,98928.0000
+experience,n_prev 0,mae,56.9671
+experience,n_prev 0,half_width,86.9862
+experience,n_prev 0,coverage,0.7819
+experience,n_prev 1,n,56489.0000
+experience,n_prev 1,mae,22.1456
+experience,n_prev 1,half_width,32.6800
+experience,n_prev 1,coverage,0.7959
+experience,n_prev 2,n,38701.0000
+experience,n_prev 2,mae,20.1520
+experience,n_prev 2,half_width,29.6742
+experience,n_prev 2,coverage,0.7985
+experience,n_prev 3,n,28475.0000
+experience,n_prev 3,mae,19.4033
+experience,n_prev 3,half_width,28.8759
+experience,n_prev 3,coverage,0.8035
+experience,n_prev 4,n,21490.0000
+experience,n_prev 4,mae,19.5002
+experience,n_prev 4,half_width,28.4778
+experience,n_prev 4,coverage,0.8063
+experience,n_prev 5,n,16186.0000
+experience,n_prev 5,mae,19.7745
+experience,n_prev 5,half_width,28.4545
+experience,n_prev 5,coverage,0.8020
+experience,n_prev 6,n,12496.0000
+experience,n_prev 6,mae,19.6878
+experience,n_prev 6,half_width,28.6087
+experience,n_prev 6,coverage,0.8034
+experience,n_prev 7,n,9495.0000
+experience,n_prev 7,mae,19.9737
+experience,n_prev 7,half_width,29.0015
+experience,n_prev 7,coverage,0.8091
+experience,n_prev 8,n,7409.0000
+experience,n_prev 8,mae,21.0977
+experience,n_prev 8,half_width,29.7051
+experience,n_prev 8,coverage,0.8097
+experience,n_prev 9,n,5913.0000
+experience,n_prev 9,mae,21.6097
+experience,n_prev 9,half_width,30.0216
+experience,n_prev 9,coverage,0.8035
+experience,n_prev 10+,n,30602.0000
+experience,n_prev 10+,mae,22.2900
+experience,n_prev 10+,half_width,31.3174
+experience,n_prev 10+,coverage,0.8091
