@@ -21,7 +21,7 @@ import pandas as pd
 import torch
 
 from powerlifting_predictor.baselines import PREDICTIONS_PARQUET, TARGETS, metrics
-from powerlifting_predictor.features import EXAMPLES_PARQUET
+from powerlifting_predictor.features import EXAMPLES_PARQUET, HISTORY_PARQUET
 from powerlifting_predictor.nn_model import LiftModel
 from powerlifting_predictor.train import (
     CHECKPOINT_DIR,
@@ -50,7 +50,7 @@ def load_neural(name: str, df: pd.DataFrame, device):
     model.load_state_dict(checkpoint["state"])
     history = checkpoint["history"]
     if history is not None:
-        history.prepare(df)
+        history.prepare(pd.read_parquet(HISTORY_PARQUET), df)
     args = SimpleNamespace(history_len=checkpoint["history_len"])
     return model, checkpoint["preprocessor"].transform(df), history, args
 

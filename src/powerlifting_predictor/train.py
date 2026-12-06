@@ -21,7 +21,7 @@ import torch
 from tqdm import tqdm
 
 from powerlifting_predictor.baselines import TARGETS, metrics
-from powerlifting_predictor.features import EXAMPLES_PARQUET
+from powerlifting_predictor.features import EXAMPLES_PARQUET, HISTORY_PARQUET
 from powerlifting_predictor.nn_data import (
     HIDEABLE_GROUPS,
     NUMERIC,
@@ -166,7 +166,7 @@ def main() -> None:
     history = None
     if args.history_len:
         history = MeetHistory().fit(train_df)
-        history.prepare(df)
+        history.prepare(pd.read_parquet(HISTORY_PARQUET), df)
     splits = {s: idx[s] for s in ["val", "test"]}
 
     model_kwargs: dict[str, Any] = dict(

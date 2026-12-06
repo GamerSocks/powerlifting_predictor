@@ -2,17 +2,33 @@
 
 Each clean row becomes one example: the targets (total and the three lifts), the
 target-meet inputs, summary features of the same lifter's earlier meets (NaN when there
-are none) and its split. Run as:
+are none) and its split. Single-lift meets only add a few summary features of their own;
+`history.parquet` holds every meet (full power and single lift) of the lifters, and each
+example points into it with `hist_end` / `hist_len`. Run as:
 
     uv run python -m powerlifting_predictor.features
 """
 
+import numpy as np
 import pandas as pd
 
-from powerlifting_predictor.clean import CLEAN_PARQUET
+from powerlifting_predictor.clean import CLEAN_PARQUET, SINGLE_PARQUET
 from powerlifting_predictor.splits import assign_split
 
 EXAMPLES_PARQUET = CLEAN_PARQUET.with_name("examples.parquet")
+HISTORY_PARQUET = CLEAN_PARQUET.with_name("history.parquet")
+HISTORY_COLUMNS = [
+    "Name",
+    "Date",
+    "Event",
+    "Equipment",
+    "Tested",
+    "BodyweightKg",
+    "Best3SquatKg",
+    "Best3BenchKg",
+    "Best3DeadliftKg",
+    "TotalKg",
+]
 
 TARGETS = ["TotalKg", "Best3SquatKg", "Best3BenchKg", "Best3DeadliftKg"]
 LIFTS = {"squat": "Best3SquatKg", "bench": "Best3BenchKg", "deadlift": "Best3DeadliftKg"}
@@ -42,7 +58,13 @@ HISTORY_FEATURES = [
         for lift in LIFTS
         for name in (f"prev_{lift}", f"prev_{lift}_same_eq", f"best_prev_{lift}")
     ],
+    "n_prev_single",
+    "best_prev_single_bench",
+    "best_prev_single_deadlift",
 ]
+# Bookkeeping, not features: the example's earlier meets are history rows
+# hist_end - hist_len .. hist_end - 1.
+HISTORY_POINTERS = ["hist_end", "hist_len"]
 DAYS_PER_YEAR = 365.25
 # Shorter spans make the per-year gain explode (e.g. two meets a week apart).
 MIN_GAIN_SPAN_YEARS = 90 / DAYS_PER_YEAR
@@ -52,8 +74,71 @@ def _days(delta: pd.Series) -> pd.Series:
     return delta.dt.days.astype(float)
 
 
-def build_examples(clean: pd.DataFrame) -> pd.DataFrame:
-    """Build examples from clean rows sorted by Name and Date (as clean.py writes them)."""
+def build_history(clean: pd.DataFrame, single: pd.DataFrame) -> pd.DataFrame:
+    """All full-power and single-lift meets, sorted by Name and Date, with a RangeIndex.
+
+    TotalKg is NaN for single-lift meets, so it always means a full-power total.
+    """
+    sbd = clean.assign(Event="SBD")[HISTORY_COLUMNS]
+    singles = single.assign(TotalKg=np.nan)[HISTORY_COLUMNS]
+    history = pd.concat([sbd, singles], ignore_index=True)
+    history = history.astype({"Event": "category", "Equipment": "category"})
+    return history.sort_values(["Name", "Date"], kind="stable").reset_index(drop=True)
+
+
+def _history_pointers(df: pd.DataFrame, history: pd.DataFrame) -> pd.DataFrame:
+    """hist_end and hist_len of each example, by binary search on a (lifter, date) key."""
+    lifter_codes, lifters = pd.factorize(history["Name"])  # increasing: names are contiguous
+    days_per_lifter = 1 << 32  # day numbers since 1970 easily fit in 32 bits
+
+    def key(codes: np.ndarray, dates: pd.Series) -> np.ndarray:
+        days = dates.to_numpy("datetime64[D]").astype(np.int64)
+        return codes.astype(np.int64) * days_per_lifter + days + (days_per_lifter >> 1)
+
+    history_key = key(lifter_codes, history["Date"])
+    example_codes = pd.Index(lifters).get_indexer(pd.Index(df["Name"]))
+    hist_end = np.searchsorted(history_key, key(example_codes, df["Date"]), side="left")
+    lifter_start = np.searchsorted(history_key, example_codes.astype(np.int64) * days_per_lifter)
+    return pd.DataFrame(
+        {
+            "hist_end": hist_end.astype(np.int64),
+            "hist_len": (hist_end - lifter_start).astype(np.int64),
+        },
+        index=df.index,
+    )
+
+
+def _single_features(history: pd.DataFrame, pointers: pd.DataFrame) -> pd.DataFrame:
+    """Summary of each example's earlier single-lift meets, read at its last history row."""
+    is_single = history["Event"] != "SBD"
+
+    def best_single(column: str) -> pd.Series:
+        values = history[column].where(is_single)
+        running_max = values.groupby(history["Name"], sort=False).cummax()
+        return running_max.groupby(history["Name"], sort=False).ffill()
+
+    running = pd.DataFrame(
+        {
+            "n_prev_single": is_single.astype(np.int64)
+            .groupby(history["Name"], sort=False)
+            .cumsum(),
+            "best_prev_single_bench": best_single("Best3BenchKg"),
+            "best_prev_single_deadlift": best_single("Best3DeadliftKg"),
+        }
+    )
+    has_history = pointers["hist_len"].to_numpy() > 0
+    last = np.where(has_history, pointers["hist_end"].to_numpy() - 1, 0)
+    features = running.iloc[last].astype(float).set_axis(pointers.index)
+    features.loc[~has_history] = np.nan
+    features["n_prev_single"] = features["n_prev_single"].fillna(0).astype(np.int64)
+    return features
+
+
+def build_examples(clean: pd.DataFrame, history: pd.DataFrame) -> pd.DataFrame:
+    """Build examples from clean rows sorted by Name and Date (as clean.py writes them).
+
+    `history` is `build_history(clean, single)`; the examples point into it.
+    """
     df = clean.reset_index(drop=True)
     by_lifter = df.groupby("Name", sort=False)
 
@@ -100,6 +185,8 @@ def build_examples(clean: pd.DataFrame) -> pd.DataFrame:
             **lift_features,
         }
     )
+    pointers = _history_pointers(df, history)
+    features = features.join(_single_features(history, pointers))
 
     return pd.concat(
         [
@@ -107,16 +194,22 @@ def build_examples(clean: pd.DataFrame) -> pd.DataFrame:
             assign_split(df),
             df[[*TARGETS, *TARGET_INPUTS]],
             features[HISTORY_FEATURES],
+            pointers,
         ],
         axis=1,
     )
 
 
 def main() -> None:
-    print(f"Reading {CLEAN_PARQUET} ...", flush=True)
+    print(f"Reading {CLEAN_PARQUET} and {SINGLE_PARQUET} ...", flush=True)
     clean = pd.read_parquet(CLEAN_PARQUET)
+    single = pd.read_parquet(SINGLE_PARQUET)
+    print("Building history table ...", flush=True)
+    history = build_history(clean, single)
+    history.to_parquet(HISTORY_PARQUET, index=False)
+    print(f"{len(history):,} history rows written to {HISTORY_PARQUET}", flush=True)
     print("Building history features ...", flush=True)
-    examples = build_examples(clean)
+    examples = build_examples(clean, history)
     print("Writing ...", flush=True)
     examples.to_parquet(EXAMPLES_PARQUET, index=False)
     print(f"{len(examples):,} examples written to {EXAMPLES_PARQUET}")

@@ -8,127 +8,156 @@ import torch
 from powerlifting_predictor.sequences import STEP_FEATURES, MeetHistory
 
 COL = {name: i for i, name in enumerate(STEP_FEATURES)}
+NAN = np.nan
 
 
-def _frame() -> pd.DataFrame:
-    """Lifter A with 5 meets, lifter B with 2; TotalKg = 100 × row number + 100."""
-    names = ["A"] * 5 + ["B"] * 2
-    dates = ["2010-01-01", "2011-01-01", "2012-01-01", "2014-01-01", "2015-01-01"]
-    dates += ["2012-06-01", "2013-06-01"]
-    n = len(names)
-    df = pd.DataFrame(
-        {
-            "Name": names,
-            "Date": pd.to_datetime(dates),
-            "n_prev": [0, 1, 2, 3, 4, 0, 1],
-            "TotalKg": 100.0 * np.arange(1, n + 1),
-            "Best3SquatKg": [40.0, 50.0, np.nan, 70.0, 80.0, 90.0, 100.0],
-            "Best3BenchKg": np.linspace(30.0, 90.0, n),
-            "Best3DeadliftKg": np.linspace(50.0, 150.0, n),
-            "BodyweightKg": np.linspace(60.0, 120.0, n),
-            "Tested": [True, False, True, True, False, True, True],
-            "Equipment": ["Raw", "Wraps", "Single-ply", "Raw", "Raw", "Raw", "Wraps"],
-        }
-    )
+def _history_df() -> pd.DataFrame:
+    """Lifter A: 6 meets (SBD interleaved with bench-only and deadlift-only), lifter B: 3.
+
+    BodyweightKg = 60 + row number, so a gathered step can be traced back to its row.
+    """
+    rows = [
+        ("A", "2010-01-01", "SBD", 100.0, 70.0, 130.0, 300.0, True, "Raw"),
+        ("A", "2010-06-01", "B", NAN, 80.0, NAN, NAN, True, "Raw"),
+        ("A", "2011-01-01", "SBD", NAN, 75.0, 140.0, 330.0, False, "Wraps"),
+        ("A", "2011-06-01", "D", NAN, NAN, 200.0, NAN, True, "Single-ply"),
+        ("A", "2012-01-01", "SBD", 120.0, 85.0, 160.0, 360.0, True, "Raw"),
+        ("A", "2014-01-01", "SBD", 130.0, 90.0, 170.0, 400.0, False, "Raw"),
+        ("B", "2012-06-01", "SBD", 90.0, 50.0, 110.0, 250.0, True, "Raw"),
+        ("B", "2013-06-01", "B", NAN, 55.0, NAN, NAN, True, "Wraps"),
+        ("B", "2014-01-01", "SBD", 95.0, 55.0, 120.0, 270.0, True, "Raw"),
+    ]
+    columns = ["Name", "Date", "Event", "Best3SquatKg", "Best3BenchKg", "Best3DeadliftKg"]
+    df = pd.DataFrame(rows, columns=[*columns, "TotalKg", "Tested", "Equipment"])
+    df["Date"] = pd.to_datetime(df["Date"])
+    df["BodyweightKg"] = 60.0 + np.arange(len(df))
     return df.astype({"Equipment": "category"})
 
 
-def _history(df: pd.DataFrame | None = None) -> MeetHistory:
-    df = _frame() if df is None else df
-    h = MeetHistory().fit(df)
-    h.prepare(df)
+def _examples_df() -> pd.DataFrame:
+    """One example per SBD meet; its history is all earlier meets of the same lifter."""
+    hist = _history_df()
+    ex = hist[hist["Event"] == "SBD"].copy()
+    ex["hist_end"] = ex.index.to_numpy(np.int64)
+    ex["hist_len"] = np.array([0, 2, 4, 5, 0, 2], dtype=np.int64)
+    return ex.drop(columns="Event").reset_index(drop=True)
+
+
+def _prepared(
+    history: pd.DataFrame | None = None, examples: pd.DataFrame | None = None
+) -> MeetHistory:
+    history = _history_df() if history is None else history
+    examples = _examples_df() if examples is None else examples
+    h = MeetHistory().fit(examples)
+    h.prepare(history, examples)
     return h
 
 
-def _totals(h: MeetHistory, seq: torch.Tensor) -> torch.Tensor:
-    """Undo the total standardisation to recover the row numbers (TotalKg / 100 - 1)."""
-    total = seq[..., COL["total"]].double() * h.std[3] + h.mean[3]
-    return (total / 100 - 1).round()
+def _rows(h: MeetHistory, seq: torch.Tensor) -> list[int]:
+    """History row numbers of the steps, recovered from the standardised bodyweight."""
+    bodyweight = seq[..., COL["bodyweight"]].double() * h.std[4] + h.mean[4]
+    return (bodyweight - 60).round().long().tolist()
 
 
 def test_shapes_and_feature_count() -> None:
-    h = _history()
-    seq, lengths = h.batch(torch.tensor([0, 4, 6]), max_len=3)
+    h = _prepared()
+    seq, lengths = h.batch(torch.tensor([0, 3, 5]), max_len=3)
     assert seq.shape == (3, 3, len(STEP_FEATURES))
     assert seq.dtype == torch.float32
     assert lengths.dtype == torch.int64
-    assert h.base.shape == (7, len(STEP_FEATURES) - 1)
+    assert h.base.shape == (9, len(STEP_FEATURES) - 1)
 
 
-def test_keeps_most_recent_meets_in_order_when_history_is_long() -> None:
-    h = _history()
-    seq, lengths = h.batch(torch.tensor([4]), max_len=3)
+def test_interleaved_history_in_order_and_truncated_to_most_recent() -> None:
+    h = _prepared()
+    seq, lengths = h.batch(torch.tensor([3]), max_len=8)
+    assert lengths.tolist() == [5]
+    assert _rows(h, seq[0, :5]) == [0, 1, 2, 3, 4]  # SBD and single-lift meets, oldest first
+    seq, lengths = h.batch(torch.tensor([3]), max_len=3)
     assert lengths.tolist() == [3]
-    assert _totals(h, seq)[0].tolist() == [1, 2, 3]  # rows 1..3, oldest first; not row 4
+    assert _rows(h, seq[0]) == [2, 3, 4]
 
 
-def test_short_history_is_left_aligned_and_zero_padded() -> None:
-    h = _history()
-    seq, lengths = h.batch(torch.tensor([2, 6]), max_len=4)
-    assert lengths.tolist() == [2, 1]
-    assert _totals(h, seq[0, :2]).tolist() == [0, 1]
-    assert _totals(h, seq[1, :1]).tolist() == [5]  # only B's own first meet, no A rows
-    assert torch.all(seq[0, 2:] == 0)
-    assert torch.all(seq[1, 1:] == 0)
+def test_short_and_empty_histories_are_zero_padded_without_leakage() -> None:
+    h = _prepared()
+    seq, lengths = h.batch(torch.tensor([0, 4, 5]), max_len=4)
+    assert lengths.tolist() == [0, 0, 2]
+    assert torch.all(seq[:2] == 0)
+    assert _rows(h, seq[2, :2]) == [6, 7]  # only B's own meets, no A rows
+    assert torch.all(seq[2, 2:] == 0)
 
 
-def test_first_meets_have_empty_history() -> None:
-    h = _history()
-    seq, lengths = h.batch(torch.tensor([0, 5]), max_len=4)
-    assert lengths.tolist() == [0, 0]
-    assert torch.all(seq == 0)
-
-
-def test_standardisation_uses_train_stats_only() -> None:
-    df = _frame()
-    h = MeetHistory().fit(df.iloc[:3])
-    h.prepare(df)
-    train_totals = df["TotalKg"].iloc[:3]
-    expected = (df["TotalKg"].iloc[4] - train_totals.mean()) / train_totals.std(ddof=0)
-    assert h.base[4, COL["total"]].item() == pytest.approx(expected, rel=1e-6)
-
-
-def test_missing_lifts_flag_and_zero_fill() -> None:
-    h = _history()
-    assert h.base[:, COL["lifts_missing"]].tolist() == [0, 0, 1, 0, 0, 0, 0]
+def test_missing_flags_full_power_and_zero_fill() -> None:
+    h = _prepared()
+    missing = [COL[f"{lift}_missing"] for lift in ("squat", "bench", "deadlift", "total")]
+    assert h.base[1, missing].tolist() == [1, 0, 1, 1]  # bench-only meet
+    assert h.base[2, missing].tolist() == [1, 0, 0, 0]  # SBD meet without a squat value
+    assert h.base[3, missing].tolist() == [1, 1, 0, 1]  # deadlift-only meet
+    assert h.base[0, missing].tolist() == [0, 0, 0, 0]
+    assert h.base[:, COL["full_power"]].tolist() == [1, 0, 1, 0, 1, 1, 1, 0, 1]
+    assert h.base[1, COL["total"]].item() == 0
+    assert h.base[1, COL["squat"]].item() == 0
     assert h.base[2, COL["squat"]].item() == 0
     assert not torch.isnan(h.base).any()
 
 
+def test_standardisation_uses_train_stats_only() -> None:
+    history, examples = _history_df(), _examples_df()
+    h = MeetHistory().fit(examples.iloc[:2])  # SBD rows 0 and 2 of the history
+    h.prepare(history, examples)
+    train_totals = examples["TotalKg"].iloc[:2]
+    expected = (history["TotalKg"].iloc[4] - train_totals.mean()) / train_totals.std(ddof=0)
+    assert h.base[4, COL["total"]].item() == pytest.approx(expected, rel=1e-6)
+    train_bench = examples["Best3BenchKg"].iloc[:2]
+    expected = (history["Best3BenchKg"].iloc[1] - train_bench.mean()) / train_bench.std(ddof=0)
+    assert h.base[1, COL["bench"]].item() == pytest.approx(expected, rel=1e-6)
+
+
 def test_categorical_features() -> None:
-    h = _history()
-    assert h.base[:, COL["tested"]].tolist() == [1, 0, 1, 1, 0, 1, 1]
-    assert h.base[2, COL["single_ply"]].item() == 1
-    assert h.base[1, [COL["raw"], COL["wraps"], COL["single_ply"]]].tolist() == [0, 1, 0]
+    h = _prepared()
+    assert h.base[:, COL["tested"]].tolist() == [1, 1, 0, 1, 1, 0, 1, 1, 1]
+    equipment = [COL["raw"], COL["wraps"], COL["single_ply"]]
+    assert h.base[2, equipment].tolist() == [0, 1, 0]
+    assert h.base[3, equipment].tolist() == [0, 0, 1]
 
 
 def test_years_before_last_is_zero_for_latest_and_grows_backwards() -> None:
-    h = _history()
-    seq, lengths = h.batch(torch.tensor([4]), max_len=4)
+    h = _prepared()
+    seq, _ = h.batch(torch.tensor([3]), max_len=5)
     years = seq[0, :, COL["years_before_last"]]
-    assert years[3].item() == 0  # row 3, the most recent history meet
+    assert years[4].item() == 0  # row 4, the most recent history meet
     assert torch.all(years[:-1] > years[1:])
-    assert years[0].item() == pytest.approx(
-        np.log1p(1461 / 365.25), rel=1e-5
-    )  # 2010 to 2014: 1461 days
+    # 2010-01-01 to 2012-01-01: 730 days
+    assert years[0].item() == pytest.approx(np.log1p(730 / 365.25), rel=1e-5)
 
 
-def test_unsorted_frame_fails_assertion() -> None:
-    df = _frame().iloc[[0, 1, 3, 2, 4, 5, 6]].reset_index(drop=True)
-    with pytest.raises(AssertionError):
-        _history(df)
-    df = _frame()
-    df.loc[5, "n_prev"] = 5  # claims history across a lifter boundary
-    with pytest.raises(AssertionError):
-        _history(df)
+def test_prepare_asserts_on_bad_input() -> None:
+    unsorted = _history_df().iloc[[1, 0, 2, 3, 4, 5, 6, 7, 8]].reset_index(drop=True)
+    with pytest.raises(AssertionError, match="Date"):
+        _prepared(history=unsorted)
+    names_unsorted = _history_df().iloc[[6, 7, 8, 0, 1, 2, 3, 4, 5]].reset_index(drop=True)
+    with pytest.raises(AssertionError, match="Name"):
+        _prepared(history=names_unsorted)
+    bad_cases = {
+        "hist_len exceeds": (1, "hist_len", 3),
+        "beyond history": (5, "hist_end", 10),
+        "another lifter": (5, "hist_len", 4),  # would reach back into A's rows
+        "not earlier": (2, "hist_end", 5),  # includes the target meet itself
+    }
+    for message, (row, column, value) in bad_cases.items():
+        examples = _examples_df()
+        examples.loc[row, column] = value
+        with pytest.raises(AssertionError, match=message):
+            _prepared(examples=examples)
 
 
 def test_pickle_drops_prepared_tensors_but_keeps_stats() -> None:
-    h = _history()
+    h = _prepared()
     restored = pickle.loads(pickle.dumps(h))
-    assert not hasattr(restored, "base")
-    assert not hasattr(restored, "days")
+    for name in ("base", "days", "hist_end", "hist_len"):
+        assert not hasattr(restored, name)
     np.testing.assert_array_equal(restored.mean, h.mean)
     np.testing.assert_array_equal(restored.std, h.std)
-    restored.prepare(_frame())
+    restored.prepare(_history_df(), _examples_df())
     assert torch.equal(restored.base, h.base)
+    assert torch.equal(restored.hist_end, h.hist_end)

@@ -139,3 +139,8 @@ def test_metrics_interval_coverage():
     assert table.loc["all", "coverage"] == pytest.approx(2 / 3)
     assert table.loc["returning", "coverage"] == pytest.approx(0.5)
     assert "coverage" not in metrics(df, pred, "TotalKg").columns
+
+
+def test_lgbm_inputs_exclude_history_pointers():
+    df = _lgbm_examples().assign(hist_end=1, hist_len=1)
+    assert not {"hist_end", "hist_len"} & set(lgbm_inputs(df).columns)

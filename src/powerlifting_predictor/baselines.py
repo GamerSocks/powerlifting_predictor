@@ -14,6 +14,8 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+from powerlifting_predictor.features import HISTORY_POINTERS
+
 EXAMPLES_PATH = Path("data/processed/examples.parquet")
 RESULTS_CSV = Path("results/baselines.csv")
 # Per-row LightGBM predictions for val and test, used by ensemble.py (gitignored).
@@ -26,7 +28,8 @@ TARGETS = {
     "Best3DeadliftKg": "deadlift",
 }
 LIFTS = ["Best3SquatKg", "Best3BenchKg", "Best3DeadliftKg"]
-NON_FEATURES = ["Name", "Date", "split", *TARGETS]
+# Identifiers, targets and history-table pointers (bookkeeping, not features).
+NON_FEATURES = ["Name", "Date", "split", *TARGETS, *HISTORY_POINTERS]
 LGBM_PARAMS = {
     "objective": "l1",
     "n_estimators": 10000,
@@ -67,7 +70,7 @@ def predict_last_plus_progression(df: pd.DataFrame, fallback: pd.Series) -> pd.S
 
 def lgbm_inputs(df: pd.DataFrame) -> pd.DataFrame:
     """All target-meet inputs and history features; targets and identifiers are dropped."""
-    x = df.drop(columns=NON_FEATURES)
+    x = df.drop(columns=NON_FEATURES, errors="ignore")
     return x.astype({c: int for c in x.columns if x[c].dtype == bool})
 
 
