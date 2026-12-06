@@ -320,3 +320,12 @@ def test_age_fill_in_examples():
     assert examples["Age"].tolist() == [20.0, 21.0, 21.5, 30.0]  # given ages are kept
     assert examples["AgeApprox"].tolist() == [0.0, 0.0, 1.0, 0.0]
     assert "AgeClass" not in examples and "BirthYearClass" not in examples
+
+
+def test_single_meet_without_any_history_table_rows():
+    """A brand-new lifter at prediction time: one meet, empty history table."""
+    clean = _clean().iloc[[3]].reset_index(drop=True)
+    history = build_history(clean.iloc[:0], _single())
+    ex = build_examples(clean, history)
+    assert len(ex) == 1 and ex["n_prev"].iloc[0] == 0 and ex["hist_len"].iloc[0] == 0
+    assert ex["n_prev_single"].iloc[0] == 0 and np.isnan(ex["best_prev_single_bench"].iloc[0])

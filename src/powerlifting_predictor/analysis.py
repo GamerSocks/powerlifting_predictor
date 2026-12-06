@@ -8,6 +8,8 @@ results/plots/analysis_*.png and the key numbers in results/analysis_summary.csv
 3. live_meet: total error, range width and coverage before the meet, after the squat and
    after squat and bench (conditioning the joint distribution on the known lifts).
 4. experience: total error, range half-width and coverage by number of earlier meets.
+5. range_levels: coverage of 50%, 80% and 95% ranges (all widened by the factor fitted for
+   80%) per target and segment, before the meet and after the squat.
 
 A standardised surprise is z = (actual - predicted mean) / predicted marginal sd (from the
 uncalibrated distribution). Ranges are calibrated per lifter segment. Run as:
@@ -33,6 +35,7 @@ from powerlifting_predictor.plots import (
     GRID,
     INTERVAL_LEVEL,
     RESULTS_DIR,
+    TARGETS,
     TEXT,
     TEXT_SECONDARY,
     grouped_bars,
@@ -46,6 +49,7 @@ Z_BINS = np.arange(-2.5, 2.51, 0.5)  # inner edges; outer bins are open-ended
 STAGES = {"before meet": [], "after squat": [0], "after squat + bench": [0, 1]}
 SEGMENTS = ["returning", "new"]
 MAX_N_PREV = 10  # experience buckets 0 .. 9 and 10+
+LEVELS = [0.5, 0.8, 0.95]
 
 
 def marginal_sd(scale_tril: np.ndarray, df: float) -> np.ndarray:
@@ -85,6 +89,11 @@ def interval_stats(truth: np.ndarray, preds: dict[str, np.ndarray]) -> dict[str,
         "width": float((high - low).mean()),
         "coverage": float(((truth >= low) & (truth <= high)).mean()),
     }
+
+
+def coverage(truth: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
+    """Share of rows whose actual value lies inside [low, high], per column."""
+    return ((truth >= low) & (truth <= high)).mean(axis=0)
 
 
 def _arrays(frame: pd.DataFrame) -> dict[str, np.ndarray]:
@@ -249,6 +258,41 @@ def plot_experience(table: pd.DataFrame) -> None:
     save(fig, "analysis_experience")
 
 
+def plot_range_levels(levels: pd.DataFrame) -> None:
+    """Actual minus nominal coverage per level (0 = the diagonal, honest ranges); panels per
+    stage and segment, one line per target. The gaps are a few points, invisible on a 0-100%
+    diagonal, so the diagonal is drawn flat."""
+    stages = ["before meet", "after squat"]
+    fig, axes = plt.subplots(1, 4, figsize=(14, 3.8), sharey=True)
+    panels = [(stage, seg) for stage in stages for seg in SEGMENTS]
+    for ax, (stage, seg) in zip(axes, panels, strict=True):
+        ax.axhline(0, color=TEXT, lw=1, ls="--", label="honest (actual = nominal)")
+        panel = levels[(levels.stage == stage) & (levels.segment == seg)]
+        for color, target in zip(COLORS, TARGETS, strict=False):
+            line = panel[panel.target == target].sort_values("level")
+            if not line.empty:
+                gap = 100 * (line.coverage - line.level)
+                ax.plot(line.level, gap, color=color, lw=2, marker="o", ms=6, label=target)
+        ax.set_xticks(LEVELS, [f"{v:.0%}" for v in LEVELS])
+        ax.set(xlim=(0.45, 1.0), ylim=(-5, 5), xlabel="nominal range level")
+        ax.set_title(f"{seg} lifters, {stage}", loc="left")
+    axes[0].set_ylabel("actual minus nominal coverage (points)")
+    axes[0].text(0.47, 4.5, "too wide", va="top", color=TEXT_SECONDARY)
+    axes[0].text(0.47, -4.5, "too narrow", va="bottom", color=TEXT_SECONDARY)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper left", ncol=5, bbox_to_anchor=(0.0, 0.93), frameon=False)
+    fig.suptitle(
+        f"Are 50/80/95% ranges honest? All use the width factor fitted for {INTERVAL_LEVEL:.0%} "
+        "(test)",
+        x=0.01,
+        y=0.99,
+        ha="left",
+        color=TEXT,
+    )
+    fig.tight_layout(rect=(0, 0, 1, 0.86))
+    save(fig, "analysis_range_levels")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Analyse the joint lift predictions.")
     parser.add_argument("--model", default="nn_studentt_seq", help="checkpoint name")
@@ -315,6 +359,31 @@ def main() -> None:
             ("experience", f"n_prev {bucket}", m, float(r[m]))
             for m in ["n", "mae", "half_width", "coverage"]
         ]
+
+    print("Coverage at several range levels ...", flush=True)
+    truth_all = part[PREDICTED].to_numpy()
+    rows_levels = []
+    for level in LEVELS:
+        stage_preds = {
+            "before meet": calibrate(predict(dist, level), part, calib),
+            "after squat": condition(dist, [0], actual[:, [0]], level, factor),
+        }
+        for stage, preds in stage_preds.items():
+            low, high = preds["low"].numpy(), preds["high"].numpy()
+            for seg, mask in zip(SEGMENTS, [~is_new, is_new], strict=True):
+                shares = coverage(truth_all[mask], low[mask], high[mask])
+                for target, share in zip(TARGETS, shares, strict=True):
+                    if stage == "after squat" and target == "squat":
+                        continue  # known exactly
+                    rows_levels.append((stage, seg, target, level, float(share)))
+    levels = pd.DataFrame(rows_levels, columns=["stage", "segment", "target", "level", "coverage"])
+    plot_range_levels(levels)
+    summary += [
+        ("range_levels", f"{stage}, {seg}, {target}", f"coverage_{level:.0%}", share)
+        for stage, seg, target, level, share in rows_levels
+    ]
+    pivot = levels.pivot_table("coverage", ["stage", "segment", "level"], "target", sort=False)
+    print(pivot[[t for t in TARGETS if t in pivot]].to_string(float_format="%.3f"))
 
     table = pd.DataFrame(summary, columns=["analysis", "group", "metric", "value"])
     print(table.to_string(index=False, float_format="%.3f"))

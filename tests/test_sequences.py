@@ -181,3 +181,11 @@ def test_attempt_features() -> None:
     assert first[COL["deadlift_attempts_known"]] == 0.0
     assert first[COL["deadlift_made"]] == 0.0 and first[COL["deadlift_missed_above"]] == 0.0
     assert second[COL["bench_missed_above"]] == pytest.approx(3.0)  # capped
+
+
+def test_empty_history_table() -> None:
+    examples = _examples_df().iloc[[0]].assign(hist_end=0, hist_len=0)
+    h = MeetHistory().fit(_examples_df())
+    h.prepare(_history_df().iloc[:0], examples)
+    seq, lengths = h.batch(torch.tensor([0]), max_len=4)
+    assert seq.shape == (1, 4, len(STEP_FEATURES)) and not seq.any() and lengths.tolist() == [0]

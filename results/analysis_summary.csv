@@ -76,3 +76,45 @@ experience,n_prev 10+,n,30602.0000
 experience,n_prev 10+,mae,22.2900
 experience,n_prev 10+,half_width,31.3174
 experience,n_prev 10+,coverage,0.8091
+range_levels,"before meet, returning, squat",coverage_50%,0.4864
+range_levels,"before meet, returning, bench",coverage_50%,0.5000
+range_levels,"before meet, returning, deadlift",coverage_50%,0.4886
+range_levels,"before meet, returning, total",coverage_50%,0.4977
+range_levels,"before meet, new, squat",coverage_50%,0.4620
+range_levels,"before meet, new, bench",coverage_50%,0.4682
+range_levels,"before meet, new, deadlift",coverage_50%,0.4787
+range_levels,"before meet, new, total",coverage_50%,0.4660
+range_levels,"after squat, returning, bench",coverage_50%,0.4812
+range_levels,"after squat, returning, deadlift",coverage_50%,0.4732
+range_levels,"after squat, returning, total",coverage_50%,0.4681
+range_levels,"after squat, new, bench",coverage_50%,0.4935
+range_levels,"after squat, new, deadlift",coverage_50%,0.4931
+range_levels,"after squat, new, total",coverage_50%,0.4922
+range_levels,"before meet, returning, squat",coverage_80%,0.7881
+range_levels,"before meet, returning, bench",coverage_80%,0.8043
+range_levels,"before meet, returning, deadlift",coverage_80%,0.7914
+range_levels,"before meet, returning, total",coverage_80%,0.8021
+range_levels,"before meet, new, squat",coverage_80%,0.7783
+range_levels,"before meet, new, bench",coverage_80%,0.7887
+range_levels,"before meet, new, deadlift",coverage_80%,0.7922
+range_levels,"before meet, new, total",coverage_80%,0.7819
+range_levels,"after squat, returning, bench",coverage_80%,0.7894
+range_levels,"after squat, returning, deadlift",coverage_80%,0.7777
+range_levels,"after squat, returning, total",coverage_80%,0.7770
+range_levels,"after squat, new, bench",coverage_80%,0.8028
+range_levels,"after squat, new, deadlift",coverage_80%,0.8107
+range_levels,"after squat, new, total",coverage_80%,0.8085
+range_levels,"before meet, returning, squat",coverage_95%,0.9438
+range_levels,"before meet, returning, bench",coverage_95%,0.9527
+range_levels,"before meet, returning, deadlift",coverage_95%,0.9443
+range_levels,"before meet, returning, total",coverage_95%,0.9480
+range_levels,"before meet, new, squat",coverage_95%,0.9544
+range_levels,"before meet, new, bench",coverage_95%,0.9600
+range_levels,"before meet, new, deadlift",coverage_95%,0.9585
+range_levels,"before meet, new, total",coverage_95%,0.9561
+range_levels,"after squat, returning, bench",coverage_95%,0.9484
+range_levels,"after squat, returning, deadlift",coverage_95%,0.9422
+range_levels,"after squat, returning, total",coverage_95%,0.9448
+range_levels,"after squat, new, bench",coverage_95%,0.9595
+range_levels,"after squat, new, deadlift",coverage_95%,0.9663
+range_levels,"after squat, new, total",coverage_95%,0.9648

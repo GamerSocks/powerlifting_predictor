@@ -118,6 +118,8 @@ class MeetHistory:
         """
         end = self.hist_end[idx]
         lengths = self.hist_len[idx].clamp(max=max_len)
+        if len(self.days) == 0:  # empty history table (e.g. predicting for a new lifter)
+            return torch.zeros(len(idx), max_len, len(STEP_FEATURES)), lengths
         pos = torch.arange(max_len)
         valid = pos[None, :] < lengths[:, None]  # B × max_len
         rows = (end - lengths)[:, None] + pos[None, :]

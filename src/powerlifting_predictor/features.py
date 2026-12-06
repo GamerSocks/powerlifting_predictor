@@ -178,6 +178,8 @@ def _single_features(history: pd.DataFrame, pointers: pd.DataFrame) -> pd.DataFr
         }
     )
     has_history = pointers["hist_len"].to_numpy() > 0
+    if running.empty:  # e.g. predicting for a new lifter: no history table rows at all
+        running = pd.DataFrame(np.nan, index=[0], columns=running.columns)
     last = np.where(has_history, pointers["hist_end"].to_numpy() - 1, 0)
     features = running.iloc[last].astype(float).set_axis(pointers.index)
     features.loc[~has_history] = np.nan

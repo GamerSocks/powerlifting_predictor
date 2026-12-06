@@ -5,6 +5,7 @@ from powerlifting_predictor.analysis import (
     Z_BINS,
     bin_centres,
     correlation,
+    coverage,
     experience_bucket,
     interval_stats,
     marginal_sd,
@@ -43,3 +44,10 @@ def test_interval_stats():
     preds["high"] = np.array([115.0, 210.0])
     stats = interval_stats(truth, preds)
     assert stats == {"mae": 5.0, "width": 15.0, "coverage": 0.5}
+
+
+def test_coverage_per_column():
+    truth = np.array([[1.0, 5.0], [3.0, 5.0]])
+    low, high = np.zeros((2, 2)), np.full((2, 2), 2.0)
+    high[:, 1] = 5.0  # inclusive bound
+    np.testing.assert_allclose(coverage(truth, low, high), [0.5, 1.0])
