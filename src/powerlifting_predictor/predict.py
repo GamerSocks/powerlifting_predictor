@@ -23,12 +23,25 @@ import numpy as np
 import pandas as pd
 import torch
 
+from powerlifting_predictor.attempts import (
+    CATEGORICAL as ATTEMPT_CATEGORICAL,
+)
+from powerlifting_predictor.attempts import (
+    CONTEXT as ATTEMPT_CONTEXT,
+)
+from powerlifting_predictor.attempts import (
+    QUANTILES,
+    make_model_path,
+    predict_make,
+    predict_weights,
+    weight_model_path,
+)
 from powerlifting_predictor.baselines import MODELS_DIR, lgbm_inputs
 from powerlifting_predictor.clean import CLEAN_PARQUET, SINGLE_PARQUET
 from powerlifting_predictor.ensemble import COLUMNS, LIFTS, NEEDED_BY_LIGHTGBM
 from powerlifting_predictor.features import DAYS_PER_YEAR, build_examples, build_history
 from powerlifting_predictor.nn_data import hide_groups
-from powerlifting_predictor.nn_model import LiftModel, condition, predict
+from powerlifting_predictor.nn_model import LiftModel, condition, conditional, predict
 from powerlifting_predictor.train import CHECKPOINT_DIR, RESULTS_DIR, calibrate, run_model
 
 LEVELS = (0.5, 0.8, 0.95)
@@ -36,6 +49,14 @@ DEFAULT_MODEL = "nn_studentt_seq"
 NEW_LIFTER = "(new lifter)"
 # Optional target-meet inputs; the names match nn_data.HIDEABLE_GROUPS.
 OPTIONAL = ["date", "bodyweight", "age", "equipment", "tested", "federation", "country"]
+# Attempt-model context columns that are unknown when an optional input is unknown.
+HIDDEN_CONTEXT = {
+    "bodyweight": "BodyweightKg",
+    "age": "Age",
+    "equipment": "Equipment",
+    "tested": "Tested",
+    "federation": "Federation",
+}
 
 
 @dataclass
@@ -64,6 +85,50 @@ class Prediction:
     known: dict[str, float] = field(default_factory=dict)  # lifts already done (live mode)
 
 
+@dataclass
+class AttemptPrediction:
+    lift: str
+    attempt: int  # 1-3
+    weight: float  # most likely declared weight (median, kg, rounded to 2.5 kg)
+    weight_range: tuple[float, float]  # 80% range of the declared weight
+    chance: dict[float, float]  # weight -> chance to make it
+    declared: float | None = None
+
+
+@dataclass
+class MeetState:
+    current: str | None  # lift of the next attempt; None when all lifts are done
+    bests: dict[str, float]  # best of each finished lift with a made attempt (for conditioning)
+    misses_before: float  # misses in finished lifts (NaN if any finished lift lacks attempts)
+
+
+def meet_state(attempts: dict[str, list[float]], known: dict[str, float]) -> MeetState:
+    """Where the lifter is in the meet. Lifts are done in the order squat, bench, deadlift; a
+    lift is finished after three attempts or when its best is given in `known`."""
+    bests: dict[str, float] = {}
+    misses = 0.0
+    for lift in LIFTS:
+        done = attempts.get(lift, [])
+        if len(done) > 3:
+            raise ValueError(f"{lift}: at most three attempts")
+        if lift in known and done:
+            raise ValueError(f"{lift}: give either the best lift or the attempts, not both")
+        if lift in known:
+            bests[lift] = known[lift]
+            misses = np.nan
+        elif len(done) == 3:
+            made = [w for w in done if w > 0]
+            if made:
+                bests[lift] = max(made)
+            misses += sum(w < 0 for w in done)
+        else:
+            later = [other for other in LIFTS[LIFTS.index(lift) + 1 :] if attempts.get(other)]
+            if later or any(other in known for other in LIFTS[LIFTS.index(lift) + 1 :]):
+                raise ValueError(f"{lift} is not finished, but a later lift has results")
+            return MeetState(lift, bests, misses)
+    return MeetState(None, bests, misses)
+
+
 class Predictor:
     def __init__(self, model_name: str = DEFAULT_MODEL, device: str = "cpu"):
         checkpoint = torch.load(
@@ -86,6 +151,12 @@ class Predictor:
             for r in weights.to_dict("records")
         }
         self._snapshot: tuple[pd.DataFrame, pd.DataFrame] | None = None
+        self.attempt_models = None
+        if make_model_path().exists():
+            self.attempt_models = (
+                lgb.Booster(model_file=str(make_model_path())),
+                {q: lgb.Booster(model_file=str(weight_model_path(q))) for q in QUANTILES},
+            )
 
     # --- lifter history from the local snapshot ------------------------------------------
 
@@ -115,26 +186,9 @@ class Predictor:
     ) -> Prediction:
         """Predict lifter `name` (None = new lifter) at `target`, given lifts already done."""
         known = known or {}
-        sbd, single = self.history(name) if name else self.history(NEW_LIFTER)
-        examples, history = _build_frames(name or NEW_LIFTER, sbd, single, target)
-        row = len(examples) - 1
+        dist, part, factor = self._distribution(name, target)
         hidden = target.unknown()
-
-        data = self.preprocessor.transform(examples)
-        self.meet_history.prepare(history, examples)
-        with torch.no_grad():
-            dist, _ = run_model(
-                self.model,
-                data,
-                torch.tensor([row]),
-                self.meet_history,
-                self.args,
-                self.device,
-                partial(hide_groups, groups=hidden),
-            )
-        part = examples.iloc[[row]]
         segment = "new" if part["n_prev"].iloc[0] == 0 else "returning"
-        factor = torch.tensor([self.calibration[segment]])
 
         observed = [LIFTS.index(lift) for lift in known]
         per_level = {}
@@ -176,6 +230,95 @@ class Predictor:
             mean={col: float(mean[j]) for j, col in enumerate(COLUMNS)},
             ranges=ranges,
             known=known,
+        )
+
+    def _distribution(self, name: str | None, target: TargetMeet):
+        """The network's joint lift distribution for the target meet (one row), the target
+        example row and its interval calibration factor (tensor of one)."""
+        sbd, single = self.history(name) if name else self.history(NEW_LIFTER)
+        examples, history = _build_frames(name or NEW_LIFTER, sbd, single, target)
+        row = len(examples) - 1
+        data = self.preprocessor.transform(examples)
+        self.meet_history.prepare(history, examples)
+        with torch.no_grad():
+            dist, _ = run_model(
+                self.model,
+                data,
+                torch.tensor([row]),
+                self.meet_history,
+                self.args,
+                self.device,
+                partial(hide_groups, groups=target.unknown()),
+            )
+        part = examples.iloc[[row]]
+        segment = "new" if part["n_prev"].iloc[0] == 0 else "returning"
+        return dist, part, torch.tensor([self.calibration[segment]])
+
+    def next_attempt(
+        self,
+        name: str | None,
+        target: TargetMeet,
+        attempts: dict[str, list[float]],
+        known: dict[str, float] | None = None,
+        declared: float | None = None,
+    ) -> "AttemptPrediction | None":
+        """Weight of the lifter's next attempt and the chance to make it, given the attempts
+        so far (kg, negative = missed; per lift in meet order) and best lifts known without
+        attempts. Returns None when all three lifts are done. `declared` adds the chance at
+        that weight."""
+        state = meet_state(attempts, known or {})
+        if state.current is None:
+            return None
+        if self.attempt_models is None:
+            raise ValueError("attempt models not trained (run powerlifting_predictor.attempts)")
+        make, weights = self.attempt_models
+        dist, part, factor = self._distribution(name, target)
+        observed = [LIFTS.index(lift) for lift in state.bests]
+        values = torch.tensor([list(state.bests.values())], dtype=torch.float32)
+        with torch.no_grad():
+            mean, scale, nu = conditional(dist, observed, values, factor)
+        i = LIFTS.index(state.current)
+        done = [abs(w) for w in attempts.get(state.current, [])]
+        made = [w > 0 for w in attempts.get(state.current, [])]
+        context = part.iloc[0]
+        row = {
+            "lift": i,
+            "attempt": len(done) + 1,
+            "mu": float(mean[0, i]),
+            "scale": float(scale[0, i]),
+            "df": nu,
+            "prev1": done[-1] if done else np.nan,
+            "prev2": done[-2] if len(done) >= 2 else np.nan,
+            "prev1_made": float(made[-1]) if made else np.nan,
+            "prev2_made": float(made[-2]) if len(made) >= 2 else np.nan,
+            "best_made": max((w for w, m in zip(done, made, strict=True) if m), default=np.nan),
+            "misses_before": state.misses_before,
+            "hist_made": context[f"prev_{state.current}_made"],
+            "hist_missed_above": context[f"prev_{state.current}_missed_above"],
+            **{c: context[c] for c in ATTEMPT_CONTEXT},
+        }
+        rows = pd.DataFrame([row]).astype({c: part[c].dtype for c in ATTEMPT_CATEGORICAL})
+        for group, column in HIDDEN_CONTEXT.items():  # unknown inputs stay unknown
+            if group in target.unknown():
+                if column in ATTEMPT_CATEGORICAL:
+                    categories = rows[column].cat.categories
+                    rows[column] = pd.Categorical([np.nan], categories=categories)
+                else:
+                    rows[column] = np.nan
+        quantiles = predict_weights(weights, rows).iloc[0]
+        low, high = float(quantiles[QUANTILES[0]]), float(quantiles[QUANTILES[-1]])
+        candidates = {low, float(quantiles[0.5]), high}
+        if declared is not None:
+            candidates.add(declared)
+        grid = np.array(sorted(candidates))
+        chances = predict_make(make, rows.loc[[0] * len(grid)].reset_index(drop=True), grid)
+        return AttemptPrediction(
+            lift=state.current,
+            attempt=len(done) + 1,
+            weight=float(quantiles[0.5]),
+            weight_range=(low, high),
+            chance={float(w): float(c) for w, c in zip(grid, chances, strict=True)},
+            declared=declared,
         )
 
     def _ensemble_mean(self, part, nn_mean, segment, hidden) -> np.ndarray:
@@ -284,6 +427,19 @@ def _format(prediction: Prediction) -> str:
     return "\n".join(lines)
 
 
+def _format_attempt(a: AttemptPrediction) -> str:
+    low, high = a.weight_range
+    lines = [
+        f"=== Next attempt: {a.lift} attempt {a.attempt}",
+        f"Likely weight: {a.weight:.1f} kg (80% range {low:.1f}–{high:.1f})",
+        "Chance to make it:",
+    ]
+    for weight, chance in a.chance.items():
+        note = "  (declared)" if a.declared is not None and weight == a.declared else ""
+        lines.append(f"  {weight:7.1f} kg  {chance:4.0%}{note}")
+    return "\n".join(lines)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Predict a lifter's lifts at a future meet.")
     parser.add_argument("--name", help="lifter name in the snapshot (omit for a new lifter)")
@@ -297,6 +453,16 @@ def main() -> None:
     parser.add_argument("--country")
     for lift in LIFTS:
         parser.add_argument(f"--{lift}", type=float, help=f"{lift} already done at this meet (kg)")
+        parser.add_argument(
+            f"--{lift}-attempts",
+            type=float,
+            nargs="+",
+            metavar="KG",
+            help=f"{lift} attempts so far at this meet, negative = missed (e.g. 250 -262.5)",
+        )
+    parser.add_argument(
+        "--next-weight", type=float, help="declared weight of the next attempt (kg)"
+    )
     parser.add_argument("--model", default=DEFAULT_MODEL)
     args = parser.parse_args()
 
@@ -329,6 +495,16 @@ def main() -> None:
         country=args.country,
     )
     known = {lift: getattr(args, lift) for lift in LIFTS if getattr(args, lift) is not None}
+    attempts = {
+        lift: getattr(args, f"{lift}_attempts")
+        for lift in LIFTS
+        if getattr(args, f"{lift}_attempts") is not None
+    }
+    try:
+        state = meet_state(attempts, known)
+    except ValueError as error:
+        sys.exit(f"Cannot predict: {error}")
+    known_lifts = {**known, **state.bests}
 
     runs = [("As given (missing inputs unknown)", target)]
     if name and target.unknown():
@@ -336,7 +512,7 @@ def main() -> None:
         runs.append(("Missing inputs filled from the last meet", filled))
     for label, meet in runs:
         try:
-            prediction = predictor.predict(name, meet, known)
+            prediction = predictor.predict(name, meet, known_lifts)
         except ValueError as error:  # e.g. missing sex, or a date before the last meet
             sys.exit(f"Cannot predict: {error}")
         print(f"\n=== {label}")
@@ -347,6 +523,12 @@ def main() -> None:
             "only if equipment, federation, tested, bodyweight or the date is missing); the "
             "second assumes they match the last meet."
         )
+    if predictor.attempt_models is not None:
+        try:
+            attempt = predictor.next_attempt(name, runs[-1][1], attempts, known, args.next_weight)
+        except ValueError as error:
+            sys.exit(f"Cannot predict the next attempt: {error}")
+        print("\n" + (_format_attempt(attempt) if attempt else "All three lifts are done."))
 
 
 if __name__ == "__main__":

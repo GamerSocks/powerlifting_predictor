@@ -2,7 +2,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from powerlifting_predictor.predict import TargetMeet, _build_frames, fill_from_last_meet
+from powerlifting_predictor.predict import (
+    TargetMeet,
+    _build_frames,
+    fill_from_last_meet,
+    meet_state,
+)
 from powerlifting_predictor.train import CHECKPOINT_DIR
 
 
@@ -75,6 +80,35 @@ def test_build_frames_rejects_bad_targets():
         _build_frames("B", _sbd().iloc[:0], _single(), TargetMeet())
 
 
+def test_meet_state_finds_the_next_lift_and_finished_bests():
+    state = meet_state({}, {})
+    assert state.current == "squat" and state.bests == {} and state.misses_before == 0
+    state = meet_state({"squat": [200, 210, -220], "bench": [130]}, {})
+    assert state.current == "bench" and state.bests == {"squat": 210}
+    assert state.misses_before == 1
+    state = meet_state({"squat": [-200, -200, -200]}, {})  # bombed squat: nothing to condition on
+    assert state.current == "bench" and state.bests == {} and state.misses_before == 3
+    state = meet_state({"bench": [130, 135, 140]}, {"squat": 210.0})
+    assert state.current == "deadlift" and state.bests == {"squat": 210.0, "bench": 140}
+    assert np.isnan(state.misses_before)  # squat misses unknown
+    done = meet_state({lift: [100, 110, 120] for lift in ["squat", "bench", "deadlift"]}, {})
+    assert done.current is None
+
+
+@pytest.mark.parametrize(
+    ("attempts", "known"),
+    [
+        ({"squat": [1, 2, 3, 4]}, {}),  # four attempts
+        ({"squat": [200]}, {"squat": 200.0}),  # both best and attempts
+        ({"squat": [200], "bench": [130]}, {}),  # bench before the squat is finished
+        ({}, {"bench": 130.0}),  # bench known, squat not
+    ],
+)
+def test_meet_state_rejects_inconsistent_input(attempts, known):
+    with pytest.raises(ValueError):
+        meet_state(attempts, known)
+
+
 @pytest.mark.skipif(
     not (CHECKPOINT_DIR / "nn_studentt_seq.pt").exists(), reason="needs a trained model"
 )
@@ -94,3 +128,21 @@ def test_predictor_end_to_end():
         known={"squat": p.mean["squat"] + 20},
     )
     assert live.mean["bench"] > p.mean["bench"]  # a strong squat raises the bench estimate
+
+
+@pytest.mark.skipif(
+    not (CHECKPOINT_DIR / "attempt_make.txt").exists(), reason="needs trained attempt models"
+)
+def test_next_attempt_end_to_end():
+    from powerlifting_predictor.predict import Predictor
+
+    predictor = Predictor()
+    target = TargetMeet(sex="F", bodyweight=63.0, age=30.0, equipment="Raw")
+    opener = predictor.next_attempt(None, target, {})
+    assert opener is not None and opener.lift == "squat" and opener.attempt == 1
+    low, high = opener.weight_range
+    assert low <= opener.weight <= high
+    second = predictor.next_attempt(None, target, {"squat": [opener.weight]}, declared=low)
+    assert second is not None and second.attempt == 2 and second.weight >= opener.weight
+    chances = [second.chance[w] for w in sorted(second.chance)]
+    assert chances == sorted(chances, reverse=True)  # heavier is never more likely

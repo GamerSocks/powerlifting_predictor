@@ -168,3 +168,43 @@ def test_condition_on_expected_values_matches_formula_and_factor():
         width := scaled["high"] - scaled["mean"], 2 * (out["high"] - out["mean"]), rtol=1e-4
     )
     assert width.shape == (3, 4)
+
+
+@pytest.mark.parametrize("dist_name", ["normal", "studentt"])
+def test_conditional_without_observations_is_the_marginal(dist_name):
+    from powerlifting_predictor.nn_model import conditional
+
+    d = _model(dist_name).eval()(*_inputs(3))
+    with torch.no_grad():
+        loc, scale, df = conditional(d, [], torch.empty(3, 0))
+        cov = d.scale_tril @ d.scale_tril.transpose(-1, -2)
+    assert torch.allclose(loc[:, :3], d.loc)
+    assert torch.allclose(scale[:, :3], cov.diagonal(dim1=-2, dim2=-1).sqrt())
+    assert torch.allclose(scale[:, 3], total_distribution(d).scale, rtol=1e-4)
+    expected_df = math.inf if dist_name == "normal" else d.df.flatten()[0].item()
+    assert df == pytest.approx(expected_df)
+
+
+@pytest.mark.parametrize("dist_name", ["normal", "studentt"])
+def test_conditional_matches_condition(dist_name):
+    from scipy import stats
+
+    from powerlifting_predictor.nn_model import condition, conditional
+
+    d = _model(dist_name).eval()(*_inputs(3))
+    factor = torch.tensor([1.0, 0.9, 1.2])
+    with torch.no_grad():
+        values = d.loc[:, :2] + torch.tensor([15.0, -5.0])
+        loc, scale, df = conditional(d, [0, 1], values, factor)
+        out = condition(d, [0, 1], values, level=0.8, factor=factor)
+    assert torch.equal(scale[:, :2], torch.zeros(3, 2))  # observed lifts
+    assert torch.allclose(loc[:, :2], values)
+    if dist_name == "normal":
+        assert df == math.inf
+        z = float(stats.norm.ppf(0.9))
+    else:
+        assert df == pytest.approx(d.df.flatten()[0].item() + 2)
+        z = float(stats.t.ppf(0.9, df))
+    assert torch.allclose(out["mean"], loc)
+    assert torch.allclose(out["low"], loc - z * scale, rtol=1e-5)
+    assert torch.allclose(out["high"], loc + z * scale, rtol=1e-5)
