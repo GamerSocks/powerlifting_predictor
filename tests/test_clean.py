@@ -79,6 +79,28 @@ def test_name_with_conflicting_same_day_totals_is_dropped():
     assert df["Name"].tolist() == ["John Roe"]
 
 
+def test_same_day_raw_and_equipped_divisions_keep_the_lifter():
+    df = _clean(
+        _row(TotalKg=400.0, Equipment="Single-ply", BodyweightKg=63.5),
+        _row(TotalKg=380.0),  # Raw, 63.0 kg: same lifter, other division
+        _row(Date="2023-01-01"),
+    )
+    assert df["Name"].tolist() == ["Jane Doe", "Jane Doe"]
+    assert df["TotalKg"].tolist() == [400.0, 380.0]  # 2023, then the Raw row of 2024
+    assert df["Equipment"].tolist() == ["Raw", "Raw"]
+
+
+def test_same_day_different_equipment_still_collision_unless_all_checks_pass():
+    collisions = [
+        dict(Equipment="Single-ply", BodyweightKg=90.0),  # bodyweight too far apart
+        dict(Equipment="Single-ply", Federation="USPA"),  # other federation
+        dict(Equipment="Single-ply", Sex="M"),  # other sex
+    ]
+    for other in collisions:
+        df = _clean(_row(TotalKg=380.0), _row(TotalKg=420.0, **other), _row(Name="John Roe"))
+        assert df["Name"].tolist() == ["John Roe"], other
+
+
 def test_sorted_by_name_then_date():
     df = _clean(
         _row(Name="B", Date="2024-01-01"),

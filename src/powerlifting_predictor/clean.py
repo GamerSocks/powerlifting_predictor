@@ -100,6 +100,45 @@ def _in_scope(raw: pd.DataFrame) -> pd.Series:
     )
 
 
+# Same-day results of one name in different equipment count as one lifter only if these agree.
+SAME_LIFTER_MAX_BODYWEIGHT_GAP_KG = 2.0
+EQUIPMENT_PREFERENCE = ["Raw", "Wraps", "Single-ply"]  # which of those rows to keep
+
+
+def _resolve_same_day(df: pd.DataFrame) -> pd.DataFrame:
+    """One row per lifter and day.
+
+    A performance listed in several divisions repeats the total: collapsed. Different totals
+    on one day are one lifter in several equipment divisions (e.g. Raw and Equipped
+    Nationals) only if every row has a different equipment, the same sex and federation, and
+    bodyweights within SAME_LIFTER_MAX_BODYWEIGHT_GAP_KG; then the preferred equipment's row
+    is kept. Otherwise two people probably share the name, and the whole name is dropped
+    rather than guessing whose history is whose.
+    """
+    df = df.drop_duplicates(["Name", "Date", "TotalKg"])
+    same_day = df[df.duplicated(["Name", "Date"], keep=False)]
+    groups = same_day.groupby(["Name", "Date"], sort=False)
+    bodyweight_gap = groups["BodyweightKg"].transform("max") - groups["BodyweightKg"].transform(
+        "min"
+    )
+    one_lifter = (
+        (groups["Equipment"].transform("nunique") == groups["Equipment"].transform("size"))
+        & (groups["Sex"].transform("nunique") == 1)
+        & (groups["Federation"].transform("nunique") == 1)
+        & (bodyweight_gap <= SAME_LIFTER_MAX_BODYWEIGHT_GAP_KG)
+    )
+    preference = same_day["Equipment"].map({e: i for i, e in enumerate(EQUIPMENT_PREFERENCE)})
+    kept = (
+        same_day[one_lifter]
+        .assign(_preference=preference)
+        .sort_values("_preference", kind="stable")
+        .drop_duplicates(["Name", "Date"])
+        .index
+    )
+    df = df.drop(index=same_day[one_lifter].index.difference(kept))
+    return df[~df["Name"].isin(same_day.loc[~one_lifter, "Name"].unique())]
+
+
 def clean(raw: pd.DataFrame) -> pd.DataFrame:
     """Filter, type and deduplicate raw results; returns rows sorted by Name and Date."""
     df = raw[(raw["Event"] == "SBD") & _in_scope(raw) & (raw["TotalKg"] >= MIN_TOTAL_KG)].drop(
@@ -111,13 +150,7 @@ def clean(raw: pd.DataFrame) -> pd.DataFrame:
         Date=pd.to_datetime(df["Date"], format="%Y-%m-%d"),
     ).astype(dict.fromkeys(ATTEMPTS, float))
 
-    # A lifter can appear several times on one day when one performance is listed
-    # in several divisions; those rows share the total and are collapsed. Same-day
-    # rows with different totals usually mean two people share a name, so the
-    # whole name is dropped rather than guessing whose history is whose.
-    df = df.drop_duplicates(["Name", "Date", "TotalKg"])
-    conflicting = df.loc[df.duplicated(["Name", "Date"]), "Name"].unique()
-    df = df[~df["Name"].isin(conflicting)]
+    df = _resolve_same_day(df)
 
     df = df.astype({col: "category" for col in CATEGORICAL})
     return df.sort_values(["Name", "Date"]).reset_index(drop=True)

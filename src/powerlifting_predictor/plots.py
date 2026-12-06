@@ -31,7 +31,18 @@ COMPARISONS = [
         RESULTS_DIR / "before_attempts",
         RESULTS_DIR / "before_year_age",
     ),
-    ("year_age", "calendar year and age fallback", RESULTS_DIR / "before_year_age", RESULTS_DIR),
+    (
+        "year_age",
+        "calendar year and age fallback",
+        RESULTS_DIR / "before_year_age",
+        RESULTS_DIR / "before_clip_dedup",
+    ),
+    (
+        "clip_dedup",
+        "wider clipping and same-day rule",
+        RESULTS_DIR / "before_clip_dedup",
+        RESULTS_DIR,
+    ),
 ]
 # Neural models and the ensemble (all have interval and hidden-input results).
 NN_MODELS = [

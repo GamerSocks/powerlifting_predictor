@@ -8,6 +8,7 @@ import torch
 from powerlifting_predictor.features import HISTORY_FEATURES
 from powerlifting_predictor.nn_data import (
     CATEGORICAL,
+    CLIP_QUANTILES,
     HIDEABLE_GROUPS,
     NUMERIC,
     Preprocessor,
@@ -68,7 +69,7 @@ def test_categories_unknown_is_zero(train):
 def test_numeric_clip_standardise_and_missing(train):
     pre = Preprocessor().fit(train)
     bw = train["BodyweightKg"].to_numpy()
-    lo, hi = np.quantile(bw, [0.005, 0.995])
+    lo, hi = np.quantile(bw, CLIP_QUANTILES)
     clipped = np.clip(bw, lo, hi)
 
     test = _examples(2)

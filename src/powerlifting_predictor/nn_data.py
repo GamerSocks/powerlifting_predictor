@@ -27,7 +27,8 @@ HIDEABLE_GROUPS: dict[str, list[str]] = {
     "age": ["Age", "AgeApprox"],
     "date": ["Year", "days_since_prev", "days_since_first"],
 }
-CLIP_QUANTILES = (0.005, 0.995)
+# Wide enough for elite lifters (e.g. Dots ~650), still cuts obvious entry errors.
+CLIP_QUANTILES = (0.0005, 0.9995)
 
 
 def _group_masks(columns: list[str]) -> torch.Tensor:
